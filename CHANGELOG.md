@@ -1,5 +1,29 @@
 # Changelog
 
+## 2.2.2
+
+Unicode, I/O, and host isolation hardening. Third **2.2** slice. Failure model unchanged. No new language syntax.
+
+Host / builtins:
+
+- `writeFile` encodes contents to UTF-8 before opening the destination, so surrogate-escaped env / path strings abort with **E2803** without truncating or creating an empty file
+- `readFile` / `copyFile` reject FIFOs and device nodes instead of hanging until EOF
+- `say()` prints non-UTF-8 file names and env values without crashing on a UTF-8 terminal
+- `cwd()` / `run()` abort cleanly when the working directory cannot be resolved
+- `ECHO_STD_ROOT` symlink cycles abort as module / std path errors instead of a Python traceback
+- `run()` uses only `Host.environ` (or a frozen snapshot of the process env), so a custom host cannot leak later mutations of `os.environ`
+
+Language / encode path:
+
+- Nested functions no longer inherit an enclosing loop’s `break` / `continue` frame; calling them outside a loop aborts with **E1004** instead of leaking `BreakSignal` / `ContinueSignal`
+- Unpaired UTF-16 surrogates from `parseJson` / `yamlParse` (e.g. `\uD800`) are rejected; well-formed pairs normalize to scalar Unicode
+- `urlEncode` / `urlQuery` / `base64Encode` / HTTP url, body, and headers map remaining `UnicodeEncodeError` to Echo errors
+
+Docs:
+
+- VitePress docs deps bumped (`vite` / `vue` / `source-map-js`) for Dependabot advisories
+- Home landing “Latest” version badge corrected (was stuck on 0.8.8)
+
 ## 2.2.1
 
 Crash hardening and path safety. Second **2.2** slice. Failure model unchanged. No new language syntax.

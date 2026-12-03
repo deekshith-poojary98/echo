@@ -19,6 +19,7 @@ Already in the language or CLI:
 - **2.1.x** complete (**2.1.0–2.1.9**): YAML + thin LSP stub + std maturity on 2.0 modules
 - **2.2.0**: `elang ide` desktop editor (Tk window: edit → Run → output)
 - **2.2.1**: crash hardening + path safety (oversized ints, recursion, symlink / `removeTree` guards, fmt / switch unescaping)
+- **2.2.2**: Unicode / I/O / host isolation (`writeFile` encode-first, FIFO/device rejects, surrogate encode path, nested break/continue)
 
 ## Next
 
@@ -30,6 +31,7 @@ Already in the language or CLI:
 | --- | --- | --- |
 | 2.2.0 | `elang ide` desktop editor (Tk) | done |
 | 2.2.1 | Crash hardening + path safety | done |
+| 2.2.2 | Unicode / I/O / host isolation | done |
 
 Public message: **2.2 = run Echo without a terminal.**
 

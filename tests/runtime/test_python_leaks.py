@@ -1287,16 +1287,33 @@ def _run_echo_utf8_stdout(source: str, *, host: Host | None = None) -> Execution
     return ExecutionResult(exit_code, buf.getvalue().decode("utf-8"))
 
 
+def _create_non_utf8_named_file(directory, contents: bytes) -> None:
+    """Create ``caf\\xe9.txt`` via raw bytes (Linux surrogateescape names).
+
+    APFS/HFS+ reject non-UTF-8 names (errno 92), so those platforms skip.
+    """
+    import os
+
+    import pytest
+
+    raw = os.fsencode(directory) + b"/" + b"caf\xe9.txt"
+    try:
+        fd = os.open(raw, os.O_CREAT | os.O_WRONLY, 0o644)
+    except OSError as exc:
+        if getattr(exc, "errno", None) in {92, 22}:  # EILSEQ / EINVAL
+            pytest.skip("filesystem rejects non-UTF-8 file names")
+        raise
+    try:
+        os.write(fd, contents)
+    finally:
+        os.close(fd)
+
+
 def test_list_files_non_utf8_name_does_not_leak_python(tmp_path):
     # Linux file names are bytes. A latin-1 ``café.txt`` becomes a Python
     # str with U+DCE9 via surrogateescape. say(listFiles(".")) then leaked
     # UnicodeEncodeError because print() encodes stdout as UTF-8.
-    import os
-
-    raw = os.fsencode(tmp_path) + b"/" + b"caf\xe9.txt"
-    fd = os.open(raw, os.O_CREAT | os.O_WRONLY, 0o644)
-    os.write(fd, b"hi")
-    os.close(fd)
+    _create_non_utf8_named_file(tmp_path, b"hi")
     (tmp_path / "ok.txt").write_text("ok", encoding="utf-8")
 
     result = _run_echo_utf8_stdout('say(listFiles("."));\n', host=Host(cwd=tmp_path))
@@ -1315,12 +1332,7 @@ def test_say_non_utf8_env_value_does_not_leak_python(monkeypatch):
 
 
 def test_read_file_still_opens_non_utf8_listed_name(tmp_path):
-    import os
-
-    raw = os.fsencode(tmp_path) + b"/" + b"caf\xe9.txt"
-    fd = os.open(raw, os.O_CREAT | os.O_WRONLY, 0o644)
-    os.write(fd, b"secret")
-    os.close(fd)
+    _create_non_utf8_named_file(tmp_path, b"secret")
 
     result = _run_echo_utf8_stdout(
         """

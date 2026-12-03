@@ -1,6 +1,6 @@
 # Echo remaining-feature priority
 
-Current tagged version tracks **2.2.x**. **1.1.0**–**1.1.9**, **2.0.0**–**2.0.9**, and **2.1.0**–**2.1.9** are complete; **2.2.0** ships `elang ide`; **2.2.1** hardens crash and path safety. Failure model stays abort + `*Or`.
+Current tagged version tracks **2.2.x**. **1.1.0**–**1.1.9**, **2.0.0**–**2.0.9**, and **2.1.0**–**2.1.9** are complete; **2.2.0** ships `elang ide`; **2.2.1** / **2.2.2** harden crash, path, Unicode, and host isolation. Failure model stays abort + `*Or`.
 
 User-facing docs prefer the CLI name **`elang`** (shells reserve `echo`). Historical slices below often say `echo check` / `echo test` / … — that is version history, not the command to type today.
 
@@ -1249,7 +1249,7 @@ Package registry / lockfiles, inheritance, generics, async, VM, `try`/`catch`, `
 
 ## 2.2.x — local tooling
 
-**Status: open (2.2.1 shipped).**
+**Status: open (2.2.2 shipped).**
 
 **2.2** is about running Echo without a terminal. Not a language change; failure model unchanged.
 
@@ -1257,6 +1257,7 @@ Package registry / lockfiles, inheritance, generics, async, VM, `try`/`catch`, `
 | --- | --- | --- |
 | 2.2.0 | `elang ide` desktop editor (Tk) | done |
 | 2.2.1 | Crash hardening + path safety | done |
+| 2.2.2 | Unicode / I/O / host isolation | done |
 
 ### 2.2.0 — desktop IDE
 
@@ -1271,6 +1272,10 @@ Package registry / lockfiles, inheritance, generics, async, VM, `try`/`catch`, `
 ### 2.2.1 — crash hardening + path safety
 
 **Done.** Oversized integers, unbounded recursion, cyclic symlinks, and unsafe `removeTree` / `removeFile` paths abort as Echo errors instead of crashing or deleting the wrong tree. `switch` / hash-literal unescaping and `elang fmt` edge cases stay consistent. No new language syntax.
+
+### 2.2.2 — Unicode / I/O / host isolation
+
+**Done.** `writeFile` encodes before opening; FIFOs/devices reject instead of hanging; unpaired JSON/YAML surrogates and encode builtins abort as Echo errors; nested `break`/`continue` cannot leak Python signals; `run()` / `cwd()` / `ECHO_STD_ROOT` harden host isolation. No new language syntax.
 
 ## Held (do not implement)
 
