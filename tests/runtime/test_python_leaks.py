@@ -1397,6 +1397,32 @@ def test_copy_file_fifo_src_is_echo_error_not_hang(tmp_path):
     assert not (tmp_path / "out.bin").exists()
 
 
+def test_write_file_fifo_is_echo_error_not_hang(tmp_path):
+    import os
+
+    os.mkfifo(tmp_path / "pipe")
+    result = _run_echo_limited('writeFile("pipe", "hello");\n', host=Host(cwd=tmp_path))
+    assert result.exit_code == 1
+    assert_no_python_leak(result)
+    assert "not a file" in result.output
+    assert "E2803" in result.output
+
+
+def test_copy_file_fifo_dest_is_echo_error_not_hang(tmp_path):
+    import os
+
+    (tmp_path / "src.txt").write_text("data", encoding="utf-8")
+    os.mkfifo(tmp_path / "pipe")
+    result = _run_echo_limited(
+        'copyFile("src.txt", "pipe");\n',
+        host=Host(cwd=tmp_path),
+    )
+    assert result.exit_code == 1
+    assert_no_python_leak(result)
+    assert "not a file" in result.output
+    assert "E2802" in result.output
+
+
 def test_read_file_dev_zero_is_echo_error_not_hang():
     import os
 

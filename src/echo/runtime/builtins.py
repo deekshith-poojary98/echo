@@ -1021,6 +1021,7 @@ def _existing_non_file(target: Path) -> bool:
     ``Path.is_file()`` is False for those, and ``fileExists()`` already uses
     that check. ``read_text()`` / ``copyfile()`` on ``/dev/zero`` or a FIFO
     never see EOF, so the CLI would hang until OOM or a writer appears.
+    ``write_text()`` / copy dest on a FIFO blocks until a reader appears.
     """
     return target.exists() and not target.is_file()
 
@@ -1068,6 +1069,10 @@ def do_write_file(path: object, contents: object, host: Host, location: SourceLo
         raise EchoTypeError("writeFile() contents must be a string", location, code="E2803")
     _reject_embedded_nul(path, "writeFile", "path", location, "E2803")
     target = _resolve_host_path(host, path, location, "E2803")
+    if _existing_non_file(target):
+        # FIFOs block on open("w") until a reader appears; devices are not
+        # regular files. readFile / copyFile already reject these paths.
+        raise EchoRuntimeError(f"not a file: {path}", location, code="E2803")
     try:
         # Path.write_text() opens with mode "w" before encoding. Surrogate-escaped
         # env() / listFiles() strings then truncated an existing file to empty
@@ -1583,6 +1588,10 @@ def do_copy_file(src: object, dest: object, host: Host, location: SourceLocation
         raise EchoRuntimeError(f"not a file: {src}", location, code="E2802")
     if target.is_dir():
         raise EchoRuntimeError(f"destination is a directory: {dest}", location, code="E2802")
+    if _existing_non_file(target):
+        # Dest FIFOs / devices: copyfile opens the dest for write and blocks
+        # (FIFO) or is not a regular file. Source already uses this guard.
+        raise EchoRuntimeError(f"not a file: {dest}", location, code="E2802")
     try:
         host.copy_file(src, dest)
     except FileNotFoundError as exc:
