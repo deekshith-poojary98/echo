@@ -130,6 +130,9 @@ class Host:
             raise OSError(f"not a regular file: {src}")
         if target.is_dir():
             raise IsADirectoryError(dest)
+        if target.exists() and not target.is_file():
+            # Dest FIFOs block on open-for-write until a reader appears.
+            raise OSError(f"not a regular file: {dest}")
         shutil.copyfile(source, target)
 
     def run_process(self, command: str, args: list[str]) -> dict[str, object]:
