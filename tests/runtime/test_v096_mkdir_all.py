@@ -123,6 +123,64 @@ say(fileExists("notes.txt"));
     assert not link.is_symlink()
 
 
+def test_remove_tree_root_is_echo_error_not_wipe(monkeypatch):
+    # Unix `rm -rf /` refuses without --no-preserve-root. removeTree("/") used
+    # to call shutil.rmtree("/") and walk the whole filesystem. Never let the
+    # real rmtree run against "/" even if the guard regresses.
+    def fake_rmtree(path, *args, **kwargs):
+        raise AssertionError(f"shutil.rmtree must not be called on {path}")
+
+    monkeypatch.setattr("echo.runtime.host.shutil.rmtree", fake_rmtree)
+    for source in (
+        'removeTree("/");\nsay("reached");\n',
+        'removeTree("/.");\nsay("reached");\n',
+        'removeTree("/..");\nsay("reached");\n',
+        'removeTree("//");\nsay("reached");\n',
+        '"/".removeTree();\nsay("reached");\n',
+    ):
+        result = run_echo(source)
+        assert result.exit_code == 1, source
+        assert_no_python_leak(result)
+        assert "filesystem root" in result.output
+        assert "E2802" in result.output
+        assert "reached" not in result.lines
+
+
+def test_remove_tree_dotdot_from_filesystem_root_is_echo_error_not_wipe(monkeypatch):
+    from pathlib import Path
+
+    def fake_rmtree(path, *args, **kwargs):
+        raise AssertionError(f"shutil.rmtree must not be called on {path}")
+
+    monkeypatch.setattr("echo.runtime.host.shutil.rmtree", fake_rmtree)
+    result = run_echo('removeTree("..");\nsay("reached");\n', host=Host(cwd=Path("/")))
+    assert result.exit_code == 1
+    assert_no_python_leak(result)
+    assert "filesystem root" in result.output
+    assert "E2802" in result.output
+    assert "reached" not in result.lines
+
+
+def test_remove_tree_symlink_to_root_unlinks_link_not_root(tmp_path, monkeypatch):
+    # A symlink named "root" pointing at / is a directory *entry*. removeTree
+    # must unlink it (like rm) instead of following and wiping the filesystem.
+    from pathlib import Path
+
+    link = tmp_path / "root"
+    link.symlink_to("/")
+
+    def fake_rmtree(path, *args, **kwargs):
+        raise AssertionError(f"shutil.rmtree must not be called on {path}")
+
+    monkeypatch.setattr("echo.runtime.host.shutil.rmtree", fake_rmtree)
+    result = run_echo('removeTree("root");\nsay("ok");\n', host=Host(cwd=tmp_path))
+    assert result.exit_code == 0, result.output
+    assert_no_python_leak(result)
+    assert result.output.strip() == "ok"
+    assert not link.exists()
+    assert Path("/").is_dir()
+
+
 def test_remove_tree_empty_path_does_not_delete_cwd(tmp_path):
     # Path("") joins as cwd, so removeTree("") used to rmtree the working
     # directory and return success — e.g. removeTree(envOr("OUT_DIR", "")).

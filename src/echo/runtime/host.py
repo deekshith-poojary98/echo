@@ -109,6 +109,12 @@ class Host:
 
     def remove_tree(self, path: str) -> None:
         target = self.resolve_path(path, follow_symlinks=False)
+        if target.parent == target:
+            # Path("/") (and "/.", "/..", "//") is its own parent. shutil.rmtree
+            # would walk the whole filesystem. Unix `rm -rf /` refuses the same
+            # way unless --no-preserve-root is given. A symlink *to* root is
+            # still a single directory entry and is unlinked below.
+            raise OSError("refusing to remove filesystem root")
         if target.is_symlink() or target.is_file():
             target.unlink()
             return
