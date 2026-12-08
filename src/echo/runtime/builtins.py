@@ -1457,7 +1457,18 @@ def do_remove_tree(path: object, host: Host, location: SourceLocation | None = N
         host.remove_tree(path)
     except FileNotFoundError as exc:
         raise EchoRuntimeError(f"path not found: {path}", location, code="E2802") from exc
-    except (OSError, ValueError) as exc:
+    except OSError as exc:
+        if "filesystem root" in str(exc):
+            # Unix `rm -rf /` refuses without --no-preserve-root. Path("/") and
+            # equivalents (`/.`, `/..`, cwd=/ with "..") used to shutil.rmtree
+            # the whole tree.
+            raise EchoRuntimeError(
+                "removeTree() refuses to delete the filesystem root",
+                location,
+                code="E2802",
+            ) from exc
+        raise EchoRuntimeError(f"cannot remove path: {path}", location, code="E2803") from exc
+    except ValueError as exc:
         raise EchoRuntimeError(f"cannot remove path: {path}", location, code="E2803") from exc
     return None
 
