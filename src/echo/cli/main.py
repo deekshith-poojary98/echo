@@ -58,6 +58,23 @@ def _require_std_from_args(args: argparse.Namespace) -> bool:
         return False
     return True
 
+
+def _add_level_arg(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--level",
+        type=int,
+        choices=(1, 2, 3, 4),
+        default=None,
+        help="Staged language subset (1=basics … 4=modules; omit for full language)",
+    )
+
+
+def _host_from_args(args: argparse.Namespace, *, program_args: list[str] | None = None) -> Host:
+    return Host(
+        args=list(program_args or []),
+        require_std=_require_std_from_args(args),
+        language_level=getattr(args, "level", None),
+    )
 try:
     from rich.console import Console
     from rich.panel import Panel
@@ -72,7 +89,7 @@ def run_source(source: str, filename: str = "<input>", *, plain: bool = True, ho
     try:
         tokens = Lexer().tokenize(source, filename=filename)
         program = Parser(tokens).parse()
-        SemanticAnalyzer().analyze(
+        SemanticAnalyzer(language_level=host.language_level).analyze(
             program,
             scope=SemanticAnalyzer.prelude_scope(program.location, host),
         )
@@ -125,7 +142,7 @@ def check_file(source_path: str, plain: bool = False, host: Host | None = None) 
         if _has_imports(program):
             ModuleLoader().check(file_path, host=host)
         else:
-            SemanticAnalyzer().analyze(
+            SemanticAnalyzer(language_level=host.language_level).analyze(
                 program,
                 scope=SemanticAnalyzer.prelude_scope(program.location, host),
             )
@@ -148,7 +165,7 @@ def run_file(source_path: str, plain: bool = False, host: Host | None = None) ->
         if _has_imports(program):
             ModuleLoader().load(file_path, host=host, interpreter=interpreter)
         else:
-            SemanticAnalyzer().analyze(
+            SemanticAnalyzer(language_level=host.language_level).analyze(
                 program,
                 scope=SemanticAnalyzer.prelude_scope(program.location, host),
             )
@@ -259,10 +276,12 @@ def main(argv: list[str] | None = None) -> int:
         return _main_lsp(raw[1:])
     if raw[:1] == ["ide"]:
         return _main_ide(raw[1:])
+    if raw[:1] == ["new"]:
+        return _main_new(raw[1:])
     parser = argparse.ArgumentParser(
         description="Run an Echo source file",
         epilog=(
-            "Subcommands: check, test, fmt, lint, builtins, std, lsp, ide.\n"
+            "Subcommands: check, test, fmt, lint, builtins, std, lsp, ide, new.\n"
             "Use 'elang <subcommand> -h' for details. "
             "'elang --version' prints the interpreter version."
         ),
@@ -271,6 +290,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("source", nargs="?", help="Path to .echo source file")
     parser.add_argument("--plain", action="store_true", help="Disable Rich styling and use plain text output")
     _add_prelude_policy_args(parser)
+    _add_level_arg(parser)
     parser.add_argument(
         "-V",
         "--version",
@@ -289,7 +309,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.version:
         print(f"Echo {__version__}")
         return 0
-    host = Host(args=list(program_args), require_std=_require_std_from_args(args))
+    host = _host_from_args(args, program_args=program_args)
     if not args.source:
         return run_repl(plain=args.plain, host=host)
     return run_file(args.source, plain=args.plain, host=host)
@@ -368,7 +388,9 @@ def _run_repl_snippet(
             raise
     snippet_scope = session_scope.copy()
     dependencies = _repl_import_dependencies(program, loader, interpreter.host)
-    SemanticAnalyzer().analyze(program, dependencies=dependencies, scope=snippet_scope)
+    SemanticAnalyzer(language_level=interpreter.host.language_level).analyze(
+        program, dependencies=dependencies, scope=snippet_scope
+    )
     _repl_bind_imports(program, loader, env, interpreter.host)
     if len(program.statements) == 1 and isinstance(program.statements[0], ExpressionStatement):
         value = interpreter.evaluate(program.statements[0].expression, env)
@@ -480,11 +502,12 @@ def _main_check(argv: list[str]) -> int:
     parser.add_argument("paths", nargs="*", help="Files or directories of .echo sources")
     parser.add_argument("--plain", action="store_true", help="Disable Rich styling and use plain text output")
     _add_prelude_policy_args(parser)
+    _add_level_arg(parser)
     args = parser.parse_args(argv)
     if not args.paths:
         parser.print_help()
         return 2
-    host = Host(require_std=_require_std_from_args(args))
+    host = _host_from_args(args)
     status = 0
     for raw_path in args.paths:
         collected = _collect_echo_files(raw_path, args.plain)
@@ -570,10 +593,39 @@ def _main_lsp(argv: list[str]) -> int:
         description="Thin Echo language server over stdio (diagnostics + builtin hover)",
     )
     _add_prelude_policy_args(parser)
+    _add_level_arg(parser)
     args = parser.parse_args(argv)
     from echo.lsp.server import run_stdio
 
-    return run_stdio(host=Host(require_std=_require_std_from_args(args)))
+    return run_stdio(host=_host_from_args(args))
+
+
+def _main_new(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(
+        prog="echo new",
+        description="Create a new Echo project (main.echo, main_test.echo, README)",
+    )
+    parser.add_argument(
+        "path",
+        help="Directory to create (must not exist, or must be empty)",
+    )
+    args = parser.parse_args(argv)
+    from echo.cli.scaffold import scaffold_project
+
+    target = Path(args.path).expanduser()
+    try:
+        created = scaffold_project(target)
+    except ValueError as exc:
+        print(f"Error: {exc}")
+        return 1
+    except OSError as exc:
+        print(f"Error: {exc}")
+        return 1
+    print(f"Created Echo project in {target.resolve()}")
+    for path in created:
+        print(f"  {path.relative_to(target)}")
+    print("Next: elang main.echo   or   elang test .")
+    return 0
 
 
 def _main_ide(argv: list[str]) -> int:

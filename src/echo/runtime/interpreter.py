@@ -35,9 +35,11 @@ from echo.frontend.ast.nodes import (
     FunctionDeclaration,
     HashLiteral,
     HashPattern,
+    IfExpression,
     IfStatement,
     ImportDeclaration,
     IndexAssignment,
+    IndexCompoundAssignment,
     IndexExpression,
     InterfaceDeclaration,
     LambdaExpression,
@@ -360,6 +362,18 @@ class Interpreter:
             return
         if isinstance(statement, AssignmentStatement):
             value = self.evaluate(statement.value, env)
+            if statement.inferred_type is not None:
+                validate_type(statement.name, value, statement.inferred_type, statement.location)
+                if env.is_watched(statement.name):
+                    self._watch(statement.name, value, env, location=statement.location)
+                env.define(
+                    statement.name,
+                    value,
+                    statement.inferred_type,
+                    mutable=True,
+                    const=False,
+                )
+                return
             if env.is_watched(statement.name):
                 self._watch(statement.name, value, env, location=statement.location)
             env.assign(statement.name, value, statement.location)
@@ -388,6 +402,34 @@ class Interpreter:
                 inner = self._index(inner, key, statement.location)
             final_key = self.evaluate(statement.indices[-1], env)
             value = self.evaluate(statement.value, env)
+            self._index_assign(inner, final_key, value, statement.location)
+            if env.is_watched(statement.name):
+                self._watch(
+                    statement.name,
+                    container,
+                    env,
+                    "modified by index assignment to",
+                    location=statement.location,
+                )
+            return
+        if isinstance(statement, IndexCompoundAssignment):
+            env.require_mutable(statement.name, statement.location)
+            container = env.get(statement.name, statement.location)
+            inner = container
+            for index_expr in statement.indices[:-1]:
+                key = self.evaluate(index_expr, env)
+                inner = self._index(inner, key, statement.location)
+            final_key = self.evaluate(statement.indices[-1], env)
+            current = self._index(inner, final_key, statement.location)
+            rhs = self.evaluate(statement.value, env)
+            op = {
+                TokenType.PLUS_EQUAL: TokenType.PLUS,
+                TokenType.MINUS_EQUAL: TokenType.MINUS,
+                TokenType.STAR_EQUAL: TokenType.STAR,
+                TokenType.SLASH_EQUAL: TokenType.SLASH,
+                TokenType.PERCENT_EQUAL: TokenType.PERCENT,
+            }[statement.operator.type]
+            value = binary_op(op, current, rhs, statement.location)
             self._index_assign(inner, final_key, value, statement.location)
             if env.is_watched(statement.name):
                 self._watch(
@@ -591,6 +633,10 @@ class Interpreter:
             return unary_op(expression.operator.type, self.evaluate(expression.operand, env), expression.location)
         if isinstance(expression, IndexExpression):
             return self._index(self.evaluate(expression.target, env), self.evaluate(expression.index, env), expression.location)
+        if isinstance(expression, IfExpression):
+            if is_truthy(self.evaluate(expression.condition, env)):
+                return self.evaluate(expression.then_branch, env)
+            return self.evaluate(expression.else_branch, env)
         if isinstance(expression, SliceExpression):
             target = self.evaluate(expression.target, env)
             start = self.evaluate(expression.start, env) if expression.start is not None else 0

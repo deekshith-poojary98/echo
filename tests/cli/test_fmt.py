@@ -113,7 +113,7 @@ def test_fmt_keeps_overflowed_float_literal_runnable(tmp_path):
 
 def test_fmt_parse_error_does_not_write(tmp_path):
     app = tmp_path / "bad.echo"
-    original = "say(1)\n"
+    original = "say(1\n"
     app.write_text(original, encoding="utf-8")
     code, output = _run_main(["fmt", str(app), "--plain"])
     result = ExecutionResult(code, output)

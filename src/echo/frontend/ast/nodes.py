@@ -259,6 +259,8 @@ class VariableDeclaration(Statement):
 class AssignmentStatement(Statement):
     name: str
     value: Expression
+    # Set by the analyzer when `name = expr` declares a new local (inferred type).
+    inferred_type: TypeAnnotation | None = None
 
 
 @dataclass
@@ -304,10 +306,27 @@ class IndexAssignment(Statement):
 
 
 @dataclass
+class IndexCompoundAssignment(Statement):
+    name: str
+    indices: list[Expression]
+    operator: Token
+    value: Expression
+
+
+@dataclass
 class IfStatement(Statement):
     condition: Expression
     then_branch: list[Statement]
     else_branch: list[Statement] | None = None
+
+
+@dataclass
+class IfExpression(Expression):
+    """`if cond { expr } else { expr }` (else required). Nested else-if is another IfExpression."""
+
+    condition: Expression
+    then_branch: Expression
+    else_branch: Expression
 
 
 @dataclass

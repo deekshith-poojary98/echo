@@ -22,7 +22,7 @@ def test_check_clean_file_succeeds_silently(tmp_path):
 
 def test_check_reports_parse_error(tmp_path):
     app = tmp_path / "bad.echo"
-    app.write_text("say(1)\n", encoding="utf-8")
+    app.write_text("say(1\n", encoding="utf-8")
     code, output = _run_main(["check", str(app), "--plain"])
     result = ExecutionResult(code, output)
     assert code == 1
@@ -38,8 +38,8 @@ def test_check_directory_recurses_echo_files(tmp_path):
     bad = nested / "bad.echo"
     ignored = tmp_path / "src" / "skip.txt"
     ok.write_text('say("ok");\n', encoding="utf-8")
-    bad.write_text("say(1)\n", encoding="utf-8")
-    ignored.write_text("say(1)\n", encoding="utf-8")
+    bad.write_text("say(1\n", encoding="utf-8")
+    ignored.write_text("say(1\n", encoding="utf-8")
     code, output = _run_main(["check", str(tmp_path / "src"), "--plain"])
     result = ExecutionResult(code, output)
     assert code == 1
@@ -56,7 +56,7 @@ def test_check_directory_continues_after_a_failure(tmp_path):
     first = src / "a_bad.echo"
     second = src / "z_bad.echo"
     ok.write_text('say("ok");\n', encoding="utf-8")
-    first.write_text("say(1)\n", encoding="utf-8")
+    first.write_text("say(1\n", encoding="utf-8")
     second.write_text("fn add(a: int, b: int) -> int { return a + b; }\nsay(add(1));\n", encoding="utf-8")
     code, output = _run_main(["check", str(src), "--plain"])
     assert code == 1
@@ -68,7 +68,7 @@ def test_check_directory_continues_after_a_failure(tmp_path):
 def test_check_multiple_explicit_paths(tmp_path):
     first = tmp_path / "one.echo"
     second = tmp_path / "two.echo"
-    first.write_text("say(1)\n", encoding="utf-8")
+    first.write_text("say(1\n", encoding="utf-8")
     second.write_text("fn add(a: int, b: int) -> int { return a + b; }\nsay(add(1));\n", encoding="utf-8")
     code, output = _run_main(["check", str(first), str(second), "--plain"])
     assert code == 1

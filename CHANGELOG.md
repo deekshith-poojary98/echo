@@ -1,5 +1,22 @@
 # Changelog
 
+## 2.3.0
+
+Learnability “Next” slice (X8 / X3 / X1 / X2 / X4 / X6 / X7). X5 test DSL stays held.
+
+Language:
+
+- Local type inference for literal / class-construction initializers (`x = 5` → `int`); params/returns stay annotated; `null` still needs a type
+- Optional statement-ending `;` when a newline ends the statement (formatter still emits `;`)
+- Index compound assignment (`a[i] += v`) and `if` as an expression (`if c { a } else { b }`, else required)
+
+CLI / tooling:
+
+- `elang new <path>` scaffolds `main.echo`, `main_test.echo`, README (require-std default)
+- `--level 1..4` staged language subset (omit for full language)
+- LSP `textDocument/completion` (keywords, prelude builtins, best-effort locals)
+- Profile harness `tools/profile_echo.py` + notes in `docs/project/profile-notes-x6.md` (no slot/cache this pass)
+
 ## 2.2.2
 
 Unicode, I/O, and host isolation hardening. Third **2.2** slice. Failure model unchanged. No new language syntax.

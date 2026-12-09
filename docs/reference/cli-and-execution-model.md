@@ -50,6 +50,34 @@ elang builtins --full-prelude
 
 `--require-std` is still accepted and matches the default. See module semantics (**2.0.7**, default flipped for learnability).
 
+### New project
+
+```bash
+elang new my-app
+elang my-app/main.echo
+elang test my-app
+```
+
+Creates `main.echo`, `main_test.echo`, and a short `README.md`. The scaffold uses the default (require-std) prelude.
+
+### Staged language levels
+
+```bash
+elang --level 1 program.echo
+elang check --level 2 program.echo
+```
+
+Optional teaching subset aligned with `docs/learn/`:
+
+| Level | Unlocks |
+| --- | --- |
+| 1 | Basics (`say`, variables) |
+| 2 | `if` / loops / `switch` |
+| 3 | Functions, lists, hashes |
+| 4 | Modules (`import` / `export`) |
+
+Omit `--level` for the full language (classes, unions, `exact`, properties, …).
+
 ### Version
 
 ```bash

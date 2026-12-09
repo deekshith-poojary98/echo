@@ -65,7 +65,7 @@ def test_fail_dot_echo_still_runs_the_file(tmp_path):
 
 def test_lint_parse_error_matches_check_style(tmp_path):
     app = tmp_path / "bad.echo"
-    app.write_text("say(1)\n", encoding="utf-8")
+    app.write_text("say(1\n", encoding="utf-8")
     code, output = _run_main(["lint", str(app), "--plain"])
     result = ExecutionResult(code, output)
     assert code == 1

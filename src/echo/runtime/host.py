@@ -38,6 +38,7 @@ class Host:
     allow_run: bool = True
     allow_http: bool = True
     require_std: bool = True
+    language_level: int | None = None  # 1..4 staged subset; None = full language
     cwd: Path | None = None
     http_timeout: float = 30.0
 

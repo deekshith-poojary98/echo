@@ -33,15 +33,9 @@ def test_if_single_equals_hint_suggests_comparison():
     raise AssertionError("expected ParseError")
 
 
-def test_index_compound_assignment_hint_is_specific():
-    try:
-        Parser(Lexer().tokenize('a: hash = {};\na["k"] += 1;\n')).parse()
-    except ParseError as exc:
-        assert "Expected ;, got '+='" in exc.message
-        assert exc.help_text is not None
-        assert "index" in exc.help_text.lower() or "a[i]" in exc.help_text
-        return
-    raise AssertionError("expected ParseError")
+def test_index_compound_assignment_parses():
+    program = Parser(Lexer().tokenize('a: hash = {};\na["k"] += 1;\n')).parse()
+    assert len(program.statements) == 2
 
 
 def test_unclosed_brace_points_at_opener():

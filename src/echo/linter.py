@@ -21,9 +21,11 @@ from echo.frontend.ast.nodes import (
     ForeachStatement,
     FunctionDeclaration,
     HashLiteral,
+    IfExpression,
     IfStatement,
     ImportDeclaration,
     IndexAssignment,
+    IndexCompoundAssignment,
     IndexExpression,
     InterfaceDeclaration,
     LambdaExpression,
@@ -195,6 +197,12 @@ class _Linter:
                 self._expr(index, scope)
             self._expr(statement.value, scope)
             return
+        if isinstance(statement, IndexCompoundAssignment):
+            scope.mark_used(statement.name)
+            for index in statement.indices:
+                self._expr(index, scope)
+            self._expr(statement.value, scope)
+            return
         if isinstance(statement, MemberAssignment):
             self._expr(statement.object, scope)
             self._expr(statement.value, scope)
@@ -332,6 +340,11 @@ class _Linter:
         if isinstance(expression, IndexExpression):
             self._expr(expression.target, scope)
             self._expr(expression.index, scope)
+            return
+        if isinstance(expression, IfExpression):
+            self._expr(expression.condition, scope)
+            self._expr(expression.then_branch, scope)
+            self._expr(expression.else_branch, scope)
             return
         if isinstance(expression, SliceExpression):
             self._expr(expression.target, scope)

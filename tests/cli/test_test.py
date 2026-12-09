@@ -235,7 +235,7 @@ def test_test_symlink_loop_is_echo_error_not_python(tmp_path):
 def test_parse_error_fails_that_unit_later_files_run(tmp_path):
     bad = tmp_path / "bad_test.echo"
     good = tmp_path / "good_test.echo"
-    bad.write_text("say(1)\n", encoding="utf-8")
+    bad.write_text("say(1\n", encoding="utf-8")
     good.write_text("fn testOk() {\n    expect(true, \"ok\");\n}\n", encoding="utf-8")
     code, output = _run_main(["test", str(bad), str(good), "--plain"])
     result = ExecutionResult(code, output)

@@ -27,12 +27,12 @@ def collect_diagnostics(uri: str, text: str, host: Host | None = None) -> list[d
                 # Prefer module graph when the file exists on disk (may lag dirty buffers).
                 ModuleLoader().check(file_path, host=host)
             else:
-                SemanticAnalyzer().analyze(
+                SemanticAnalyzer(language_level=host.language_level).analyze(
                     program,
                     scope=SemanticAnalyzer.prelude_scope(program.location, host),
                 )
         else:
-            SemanticAnalyzer().analyze(
+            SemanticAnalyzer(language_level=host.language_level).analyze(
                 program,
                 scope=SemanticAnalyzer.prelude_scope(program.location, host),
             )

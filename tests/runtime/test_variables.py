@@ -28,10 +28,10 @@ def test_bool_is_not_an_int():
     assert ("Type Error" in result.output or "Semantic Error" in result.output)
 
 
-def test_undeclared_assignment():
-    result = run_echo("count = 1;\n")
+def test_undeclared_assignment_without_inferable_rhs():
+    result = run_echo("count = null;\n")
     assert result.exit_code == 1
-    assert "not declared" in result.output
+    assert "infer" in result.output.lower() or "type" in result.output.lower() or "declared" in result.output.lower()
 
 
 def test_redeclare_same_name_in_same_scope_is_an_error():

@@ -24,9 +24,11 @@ from echo.frontend.ast.nodes import (
     FunctionType,
     HashLiteral,
     HashPattern,
+    IfExpression,
     IfStatement,
     ImportDeclaration,
     IndexAssignment,
+    IndexCompoundAssignment,
     IndexExpression,
     InterfaceDeclaration,
     InterfaceType,
@@ -148,6 +150,12 @@ class _Printer:
         if isinstance(statement, IndexAssignment):
             path = "".join(f"[{self._expr(index)}]" for index in statement.indices)
             self._line(f"{statement.name}{path} = {self._expr(statement.value)};")
+            return
+        if isinstance(statement, IndexCompoundAssignment):
+            path = "".join(f"[{self._expr(index)}]" for index in statement.indices)
+            self._line(
+                f"{statement.name}{path} {statement.operator.lexeme} {self._expr(statement.value)};"
+            )
             return
         if isinstance(statement, MemberAssignment):
             self._line(
@@ -394,6 +402,16 @@ class _Printer:
         if isinstance(expression, HashLiteral):
             pairs = ", ".join(f"{self._hash_key(pair.key)}: {self._expr(pair.value)}" for pair in expression.pairs)
             return f"{{{pairs}}}" if pairs else "{}"
+        if isinstance(expression, IfExpression):
+            text = (
+                f"if {self._expr(expression.condition)} {{ {self._expr(expression.then_branch)} }} "
+                f"else "
+            )
+            if isinstance(expression.else_branch, IfExpression):
+                text += self._expr(expression.else_branch)
+            else:
+                text += f"{{ {self._expr(expression.else_branch)} }}"
+            return text
         raise TypeError(f"unhandled expression: {type(expression).__name__}")
 
     def _prec(self, expression: Expression) -> int:

@@ -24,7 +24,7 @@ say("std ready:", stdOk());
 - Type aliases, object types (`exact { ... }` too), unions (`int | str`), first-class functions and builtins-as-values
 - Nominal `class` with `new { ... }` fields, methods (`this`), type methods, unbound methods, and `interface` (optional `implements`; no inheritance)
 - Thin scripting stdlib via `std/…` (`std/fs`, `std/json`, `std/os`, `std/re`, `std/time`, `std/http`, `std/url`, `std/base64`, `std/yaml`, `std/math`, `std/random`); core prelude stays small by default (`--full-prelude` restores peeled names); host-gated where noted
-- CLI: run a file, REPL, `check`, `test`, `fmt`, `lint`, `builtins`, `std`, `lsp`
+- CLI: run a file, REPL, `check`, `test`, `fmt`, `lint`, `builtins`, `std`, `lsp`, `new`, optional `--level 1..4`
 - Editor: VS Code / Cursor extension with TextMate highlighting, tasks, and `elang lsp` (hover, goto-def, diagnostics)
 
 ## What you do not

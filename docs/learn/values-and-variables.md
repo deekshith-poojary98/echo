@@ -35,15 +35,17 @@ Echo
 5. `say(name);` — print whatever `name` currently refers to (not the word `name`, but the value).
 
 ::: tip Why `: str`?
-Echo requires a **type** on a new variable. A type is a short label for the kind of value allowed. You will see `str` (text), `int` (whole numbers), `bool` (`true` / `false`), and others later.
+A type is a short label for the kind of value allowed (`str`, `int`, `bool`, …).
+For simple literals you can omit it: `users = 42;` means the same as `users: int = 42;`.
+Write the type when Echo cannot tell (for example `empty: int | null = null;`).
 :::
 
 ## More kinds of values
 
 ```echo
-title: str = "Echo";
-users: int = 42;
-ready: bool = true;
+title = "Echo";
+users = 42;
+ready = true;
 
 say(title, users, ready);
 ```

@@ -24,9 +24,11 @@ from echo.frontend.ast.nodes import (
     FunctionType,
     HashLiteral,
     HashPattern,
+    IfExpression,
     IfStatement,
     ImportDeclaration,
     IndexAssignment,
+    IndexCompoundAssignment,
     IndexExpression,
     InterfaceDeclaration,
     InterfaceType,
@@ -90,11 +92,13 @@ from echo.runtime.values import (
 )
 from echo.semantics.modules import ModuleSymbols
 from echo.semantics.scope import Scope
+from echo.semantics.levels import feature_allowed, feature_help
 from echo.semantics.symbols import Symbol, SymbolKind
 
 
 class SemanticAnalyzer:
-    def __init__(self) -> None:
+    def __init__(self, *, language_level: int | None = None) -> None:
+        self.language_level = language_level
         self.module_symbols = ModuleSymbols()
         self._dependencies: Mapping[str, ModuleSymbols] = {}
         self._pending_exports: list[ExportDeclaration] = []
@@ -107,7 +111,10 @@ class SemanticAnalyzer:
         *,
         dependencies: Mapping[str, ModuleSymbols] | None = None,
         scope: Scope | None = None,
+        language_level: int | None = None,
     ) -> Program:
+        if language_level is not None:
+            self.language_level = language_level
         self.module_symbols = ModuleSymbols()
         self._dependencies = dependencies or {}
         self._pending_exports = []
@@ -177,8 +184,10 @@ class SemanticAnalyzer:
             function = self._function_declaration(statement)
             if function is None:
                 continue
+            self._require_feature("function", function.location)
             if isinstance(statement, ExportDeclaration):
                 self._require_module_scope(scope, statement, "export")
+                self._require_feature("module", statement.location)
             if function.return_type is not None:
                 function.return_type = self._resolve_type(function.return_type, scope)
             symbol = self._function_symbol(function)
@@ -187,6 +196,7 @@ class SemanticAnalyzer:
                 self._record(symbol, exported=isinstance(statement, ExportDeclaration))
         for statement in statements:
             if isinstance(statement, ImportDeclaration):
+                self._require_feature("module", statement.location)
                 self._bind_import(statement, scope)
         for statement in statements:
             if isinstance(statement, ImportDeclaration):
@@ -202,12 +212,24 @@ class SemanticAnalyzer:
         if scope.parent is None:
             self._resolve_pending_exports()
 
+    def _require_feature(self, feature: str, location: SourceLocation) -> None:
+        if feature_allowed(self.language_level, feature):
+            return
+        raise SemanticError(
+            f"'{feature}' is not available at language level {self.language_level}",
+            location,
+            help_text=feature_help(feature),
+            code="E1020",
+        )
+
     def _statement(self, statement: Statement, scope: Scope) -> None:
         if isinstance(statement, TypeAliasStatement):
             self._type_alias(statement, scope)
         elif isinstance(statement, ClassDeclaration):
+            self._require_feature("class", statement.location)
             self._class_declaration(statement, scope)
         elif isinstance(statement, InterfaceDeclaration):
+            self._require_feature("interface", statement.location)
             self._interface_declaration(statement, scope)
         elif isinstance(statement, VariableDeclaration):
             self._expression(statement.initializer, scope)
@@ -241,13 +263,38 @@ class SemanticAnalyzer:
             self._check_pattern_against_value(statement.pattern, statement.value, statement.location, scope)
         elif isinstance(statement, AssignmentStatement):
             self._expression(statement.value, scope)
-            self._require_assignable(statement.name, statement, scope)
-            self._require_outer_mut(statement.name, statement, scope)
-            target = scope.resolve(statement.name)
-            if target is not None:
+            existing = scope.resolve(statement.name)
+            if existing is None:
+                inferred = self._infer_declaration_type(statement.value, scope)
+                if inferred is None:
+                    raise SemanticError(
+                        f"Cannot infer type for '{statement.name}'",
+                        statement.location,
+                        help_text=(
+                            f'Declare the type explicitly, e.g. {statement.name}: int = ...; '
+                            "Inference works for literals like 5, 1.0, \"text\", true, [], and {}."
+                        ),
+                        code="E1011",
+                    )
+                statement.inferred_type = inferred
+                symbol = Symbol(
+                    statement.name,
+                    SymbolKind.VARIABLE,
+                    statement.location,
+                    inferred,
+                    mutable=True,
+                    const=False,
+                )
+                scope.define(symbol)
+                if scope.parent is None:
+                    self._record(symbol)
+            else:
+                statement.inferred_type = None
+                self._require_assignable(statement.name, statement, scope)
+                self._require_outer_mut(statement.name, statement, scope)
                 self._check_typed_binding(
                     statement.value,
-                    target.declared_type,
+                    existing.declared_type,
                     scope,
                     statement.location,
                     statement.name,
@@ -257,6 +304,13 @@ class SemanticAnalyzer:
             self._require_assignable(statement.name, statement, scope)
             self._require_outer_mut(statement.name, statement, scope)
         elif isinstance(statement, IndexAssignment):
+            self._require_variable(statement.name, statement, scope)
+            self._require_not_const_mutation(statement.name, statement, scope)
+            self._require_outer_mut(statement.name, statement, scope)
+            for index in statement.indices:
+                self._expression(index, scope)
+            self._expression(statement.value, scope)
+        elif isinstance(statement, IndexCompoundAssignment):
             self._require_variable(statement.name, statement, scope)
             self._require_not_const_mutation(statement.name, statement, scope)
             self._require_outer_mut(statement.name, statement, scope)
@@ -283,13 +337,17 @@ class SemanticAnalyzer:
         elif isinstance(statement, ExpressionStatement):
             self._expression(statement.expression, scope)
         elif isinstance(statement, IfStatement):
+            self._require_feature("if", statement.location)
             self._if_statement(statement, scope)
         elif isinstance(statement, SwitchStatement):
+            self._require_feature("switch", statement.location)
             self._switch(statement, scope)
         elif isinstance(statement, WhileStatement):
+            self._require_feature("loop", statement.location)
             self._expression(statement.condition, scope)
             self._statements(statement.body, Scope(scope, is_loop=True))
         elif isinstance(statement, ForStatement):
+            self._require_feature("loop", statement.location)
             statement.var_type = self._resolve_type(statement.var_type, scope)
             if isinstance(statement.var_type, TypeName) and statement.var_type.name != "int":
                 raise SemanticError(
@@ -307,6 +365,7 @@ class SemanticAnalyzer:
             loop_scope.define(Symbol(statement.var, SymbolKind.VARIABLE, statement.location, statement.var_type))
             self._statements(statement.body, loop_scope)
         elif isinstance(statement, ForeachStatement):
+            self._require_feature("loop", statement.location)
             statement.var_type = self._resolve_type(statement.var_type, scope)
             self._expression(statement.iterable, scope)
             loop_scope = Scope(scope, is_loop=True)
@@ -1044,6 +1103,11 @@ class SemanticAnalyzer:
         elif isinstance(expression, IndexExpression):
             self._expression(expression.target, scope)
             self._expression(expression.index, scope)
+        elif isinstance(expression, IfExpression):
+            self._require_feature("if", expression.location)
+            self._expression(expression.condition, scope)
+            self._expression(expression.then_branch, scope)
+            self._expression(expression.else_branch, scope)
         elif isinstance(expression, SliceExpression):
             self._expression(expression.target, scope)
             if expression.start is not None:
@@ -1058,6 +1122,7 @@ class SemanticAnalyzer:
             self._check_range_bound(expression.end, "Range bound")
             self._check_range_bound(expression.step, "Range step")
         elif isinstance(expression, LambdaExpression):
+            self._require_feature("function", expression.location)
             return_type = expression.return_type
             if return_type is not None:
                 expression.return_type = self._resolve_type(return_type, scope)
@@ -1071,9 +1136,11 @@ class SemanticAnalyzer:
                 scope,
             )
         elif isinstance(expression, ListLiteral):
+            self._require_feature("list", expression.location)
             for element in expression.elements:
                 self._expression(element, scope)
         elif isinstance(expression, HashLiteral):
+            self._require_feature("hash", expression.location)
             for pair in expression.pairs:
                 self._expression(pair.value, scope)
         elif isinstance(expression, StringInterpolation):
@@ -1832,7 +1899,31 @@ class SemanticAnalyzer:
             return TypeName(expression.location, "list")
         if isinstance(expression, HashLiteral):
             return TypeName(expression.location, "hash")
+        if isinstance(expression, IfExpression):
+            then_type = self._inferred_value_type(expression.then_branch)
+            else_type = self._inferred_value_type(expression.else_branch)
+            if then_type is None or else_type is None:
+                return None
+            if (
+                isinstance(then_type, TypeName)
+                and isinstance(else_type, TypeName)
+                and then_type.name == else_type.name
+            ):
+                return TypeName(expression.location, then_type.name)
+            return TypeName(expression.location, "dynamic")
         return None
+
+    def _infer_declaration_type(self, expression: Expression, scope: Scope) -> TypeAnnotation | None:
+        """Infer a binding type for `name = expr` declarations (X1). Rejects null."""
+        if isinstance(expression, LiteralExpression) and expression.value is None:
+            return None
+        if isinstance(expression, ClassConstruction):
+            class_type = scope.classes.get(expression.class_name)
+            return class_type
+        inferred = self._inferred_value_type(expression)
+        if isinstance(inferred, TypeName) and inferred.name == "void":
+            return None
+        return inferred
 
     def _check_value_against_union(
         self,
@@ -2056,6 +2147,8 @@ class SemanticAnalyzer:
 
     def _class_declaration(self, statement: ClassDeclaration, scope: Scope, *, exported: bool = False) -> None:
         self._require_module_scope(scope, statement, "class")
+        if statement.getters or statement.setters:
+            self._require_feature("property", statement.location)
         if statement.name in scope.classes:
             raise SemanticError(f"Class '{statement.name}' is already defined", statement.location, code="E1012")
         if statement.name in scope.interfaces:
@@ -2302,6 +2395,7 @@ class SemanticAnalyzer:
 
     def _resolve_type(self, type_annotation: TypeAnnotation, scope: Scope) -> TypeAnnotation:
         if isinstance(type_annotation, UnionType):
+            self._require_feature("union", type_annotation.location)
             members = [self._resolve_type(member, scope) for member in type_annotation.members]
             return make_union(type_annotation.location, members)
         if isinstance(type_annotation, FunctionType):
@@ -2309,6 +2403,8 @@ class SemanticAnalyzer:
             return_type = self._resolve_type(type_annotation.return_type, scope)
             return FunctionType(type_annotation.location, param_types, return_type, type_annotation.variadic)
         if isinstance(type_annotation, ObjectType):
+            if type_annotation.exact:
+                self._require_feature("exact", type_annotation.location)
             fields = {
                 name: self._resolve_type(field_type, scope)
                 for name, field_type in type_annotation.fields.items()

@@ -24,9 +24,11 @@ from echo.frontend.ast.nodes import (
     HashLiteral,
     HashPair,
     HashPattern,
+    IfExpression,
     IfStatement,
     ImportDeclaration,
     IndexAssignment,
+    IndexCompoundAssignment,
     IndexExpression,
     InterfaceDeclaration,
     InterfaceMethod,
@@ -210,6 +212,17 @@ class Parser:
                 value = self.parse_expression()
                 self._expect(TokenType.SEMICOLON, ";")
                 return IndexAssignment(name_token.location, name_token.lexeme, indices, value)
+            if self._peek().type in COMPOUND_OPS:
+                operator = self._advance()
+                value = self.parse_expression()
+                self._expect(TokenType.SEMICOLON, ";")
+                return IndexCompoundAssignment(
+                    name_token.location,
+                    name_token.lexeme,
+                    indices,
+                    operator,
+                    value,
+                )
             self.pos = saved
 
         expr = self.parse_expression()
@@ -926,11 +939,33 @@ class Parser:
             expr = self.parse_expression()
             self._expect(TokenType.RIGHT_PAREN, ")")
             return expr
+        if token.type == TokenType.IF:
+            return self._parse_if_expression()
         if token.type == TokenType.LEFT_BRACKET:
             return self._parse_list()
         if token.type == TokenType.LEFT_BRACE:
             return self._parse_hash()
         raise ParseError(self._unexpected_message(token), token.location)
+
+    def _parse_if_expression(self) -> IfExpression:
+        token = self._expect(TokenType.IF, "if")
+        condition = self._parse_expression_before_block()
+        self._expect(TokenType.LEFT_BRACE, "{")
+        then_branch = self.parse_expression()
+        self._expect(TokenType.RIGHT_BRACE, "}")
+        if not self._match(TokenType.ELSE):
+            raise ParseError(
+                "if expression requires an else branch",
+                token.location,
+                help_text="Write if cond { expr } else { expr }. Use a statement if when there is no else value.",
+            )
+        if self._check(TokenType.IF):
+            else_branch: Expression = self._parse_if_expression()
+        else:
+            self._expect(TokenType.LEFT_BRACE, "{")
+            else_branch = self.parse_expression()
+            self._expect(TokenType.RIGHT_BRACE, "}")
+        return IfExpression(token.location, condition, then_branch, else_branch)
 
     def _parse_string_or_interpolation(self) -> Expression:
         token = self._peek()
@@ -1497,7 +1532,38 @@ class Parser:
             return True
         return False
 
+    def _expect_semicolon(self) -> Token | None:
+        """Require `;`, or accept ASI when a newline ended the statement / at `}` / EOF."""
+        token = self._peek()
+        if token.type == TokenType.SEMICOLON:
+            return self._advance()
+        if token.type in (TokenType.RIGHT_BRACE, TokenType.EOF):
+            return None
+        prev = self._previous_non_comment()
+        if prev is not None and token.line > prev.line:
+            return None
+        help_text = "You may be missing a semicolon ';' at the end of the previous statement."
+        if token.type == TokenType.EOF:
+            raise ParseError("Expected ;, got end of input", token.location, help_text=help_text)
+        raise ParseError(f"Expected ;, got '{token.lexeme}'", token.location, help_text=help_text)
+
+    def _previous_non_comment(self) -> Token | None:
+        index = self.pos - 1
+        while index >= 0:
+            token = self.tokens[index]
+            if token.type != TokenType.COMMENT:
+                return token
+            index -= 1
+        return None
+
     def _expect(self, type_: TokenType, lexeme: str) -> Token:
+        if type_ == TokenType.SEMICOLON:
+            token = self._expect_semicolon()
+            if token is not None:
+                return token
+            # Synthetic semicolon for callers that only need the side effect.
+            peek = self._peek()
+            return Token(TokenType.SEMICOLON, ";", peek.line, peek.column, peek.filename)
         token = self._peek()
         if token.type != type_:
             if token.type == TokenType.EOF:
@@ -1510,16 +1576,7 @@ class Parser:
                     )
                 raise ParseError(f"Expected {lexeme}, got end of input", token.location)
             help_text = None
-            if type_ == TokenType.SEMICOLON:
-                if token.type in COMPOUND_OPS:
-                    help_text = (
-                        "Compound assignment is only allowed on names and fields "
-                        "(e.g. x += 1 or this.x += 1), not on index expressions. "
-                        "Write a[i] = a[i] + v."
-                    )
-                else:
-                    help_text = "You may be missing a semicolon ';' at the end of the previous statement."
-            elif type_ == TokenType.LEFT_BRACE:
+            if type_ == TokenType.LEFT_BRACE:
                 if token.type == TokenType.EQUAL:
                     help_text = "Use '==' to compare. A single '=' is assignment."
                 else:

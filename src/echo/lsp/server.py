@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from typing import BinaryIO
 
 from echo import __version__
+from echo.lsp.completion import completions_at
 from echo.lsp.diagnostics import collect_diagnostics
 from echo.lsp.definition import definition_at
 from echo.lsp.hover import hover_at
@@ -80,6 +81,10 @@ class LspServer:
                         },
                         "hoverProvider": True,
                         "definitionProvider": True,
+                        "completionProvider": {
+                            "triggerCharacters": ["."],
+                            "resolveProvider": False,
+                        },
                     },
                     "serverInfo": {"name": "echo-lsp", "version": __version__},
                 },
@@ -108,6 +113,9 @@ class LspServer:
             return
         if method == "textDocument/definition":
             self._definition(request_id, params)
+            return
+        if method == "textDocument/completion":
+            self._completion(request_id, params)
             return
         if request_id is not None:
             self._write_message(
@@ -174,6 +182,20 @@ class LspServer:
             text,
             int(position.get("line", 0)),
             int(position.get("character", 0)),
+        )
+        self._reply(request_id, result)
+
+    def _completion(self, request_id: object, params: dict) -> None:
+        doc = params.get("textDocument") or {}
+        uri = doc.get("uri") or ""
+        position = params.get("position") or {}
+        text = self.documents.get(uri, "")
+        result = completions_at(
+            uri,
+            text,
+            int(position.get("line", 0)),
+            int(position.get("character", 0)),
+            host=self.host,
         )
         self._reply(request_id, result)
 

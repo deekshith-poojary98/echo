@@ -5,7 +5,12 @@ Implementation and tests must match it.
 If code and this document disagree, change the document only after an explicit language decision.
 
 Echo is an interpreted, statement-based scripting language.
-Types are declared explicitly and checked at runtime. Echo is not statically typed.
+Types are checked at runtime. Echo is not statically typed.
+Locals may omit the annotation when the initializer is a literal or class construction
+(`x = 5;` means `x: int = 5;`). Function parameters and return types stay annotated.
+`null` and non-literal initializers still require an explicit type.
+Statement-ending `;` is optional when a newline ends the statement, or before `}` / EOF.
+`;` remains legal; the formatter still emits it.
 
 ---
 
@@ -34,10 +39,11 @@ Echo values are:
 
 ### Declarations
 
-Variables are introduced with a type:
+Variables are introduced with a type, or with a literal initializer that Echo can infer:
 
 ```echo
 name: str = "Echo";
+count = 3;          // same as count: int = 3;
 ```
 
 Reassignment does not repeat the type:

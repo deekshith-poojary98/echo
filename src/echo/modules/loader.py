@@ -168,7 +168,7 @@ class ModuleLoader:
                     continue
                 dependency = module.specifiers[statement.module]
                 dependencies[statement.module] = collected[dependency]
-            analyzer = SemanticAnalyzer()
+            analyzer = SemanticAnalyzer(language_level=self.host.language_level)
             scope = SemanticAnalyzer.module_scope(
                 module.ast.location,
                 names=self._prelude_names_for(module.path),

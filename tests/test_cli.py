@@ -105,12 +105,7 @@ def test_run_file_unreadable_is_echo_error_not_python(tmp_path):
 
 
 def test_missing_semicolon_emits_friendly_hint():
-    result = run_echo(
-        """
-name: str = "Echo"
-say(name);
-"""
-    )
+    result = run_echo('name: str = "Echo" say(name);\n')
     assert result.exit_code == 1
     assert "Syntax Error" in result.output
     assert "semicolon" in result.output
