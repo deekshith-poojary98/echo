@@ -16,6 +16,13 @@ class Scope:
         # BreakSignal/ContinueSignal when that function ran outside the loop.
         self.is_loop = is_loop if is_function else (is_loop or (parent.is_loop if parent else False))
         self.in_function = is_function or (parent.in_function if parent else False)
+        # Shared with nested block scopes so `use mut` applies to the whole function.
+        if is_function:
+            self.mutable_imports: set[str] = set()
+        elif parent is not None and parent.in_function:
+            self.mutable_imports = parent.mutable_imports
+        else:
+            self.mutable_imports = set()
         self.type_aliases: dict[str, TypeAnnotation] = {}
         self.classes: dict[str, ClassType] = {}
         self.interfaces: dict[str, InterfaceType] = {}
@@ -31,6 +38,7 @@ class Scope:
         clone.classes = dict(self.classes)
         clone.interfaces = dict(self.interfaces)
         clone.in_function = self.in_function
+        clone.mutable_imports = set(self.mutable_imports)
         return clone
 
     def define(self, symbol: Symbol) -> None:
@@ -59,6 +67,22 @@ class Scope:
             current = current.parent
         return None
 
+    def binding_scope(self, name: str) -> Scope | None:
+        current: Scope | None = self
+        while current:
+            if name in current.symbols:
+                return current
+            current = current.parent
+        return None
+
+    def is_within(self, outer: Scope) -> bool:
+        current: Scope | None = self
+        while current:
+            if current is outer:
+                return True
+            current = current.parent
+        return False
+
     def contains_local(self, name: str) -> bool:
         return name in self.symbols
 
@@ -69,3 +93,15 @@ class Scope:
                 return current
             current = current.parent
         return None
+
+    def known_names(self) -> list[str]:
+        names: list[str] = []
+        seen: set[str] = set()
+        current: Scope | None = self
+        while current:
+            for name in current.symbols:
+                if name not in seen:
+                    seen.add(name)
+                    names.append(name)
+            current = current.parent
+        return names

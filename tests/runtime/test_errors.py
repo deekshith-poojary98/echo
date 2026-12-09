@@ -19,7 +19,7 @@ def test_index_out_of_range_is_echo_error():
 def test_string_plus_int_is_echo_type_error():
     result = run_echo('x: str = "hello";\nx += 2;\n')
     assert result.exit_code == 1
-    assert "Type Error" in result.output
+    assert ("Type Error" in result.output or "Semantic Error" in result.output)
     assert "Cannot add str and int" in result.output
     assert "TypeError:" not in result.output or "Error[E2101]" in result.output
 

@@ -1613,7 +1613,11 @@ class Interpreter:
             if target is not None:
                 raise ArgumentError("readLine() takes no arguments", location, code="E2807")
             return do_read_line(args, location)
-        raise EchoRuntimeError(f"Unknown method: {method}", location, code="E2616")
+        from echo.core.suggest import did_you_mean
+        from echo.runtime.builtins import builtin_names
+
+        hint = did_you_mean(method, builtin_names())
+        raise EchoRuntimeError(f"Unknown method: {method}", location, help_text=hint, code="E2616")
 
     def _order(self, target: list, args: list[object], env: Environment, location: SourceLocation) -> list:
         if not args:

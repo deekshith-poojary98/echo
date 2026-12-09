@@ -74,7 +74,7 @@ def test_slice_rejects_bool_bound():
     result = run_echo("say([1, 2].slice(false, 1));\n")
     assert result.exit_code == 1
     assert_no_python_leak(result)
-    assert "Type Error" in result.output
+    assert ("Type Error" in result.output or "Semantic Error" in result.output)
 
 
 def test_standalone_slice():

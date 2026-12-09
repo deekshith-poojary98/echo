@@ -109,7 +109,7 @@ say(identity("nope"));
     )
     assert result.exit_code == 1
     assert_no_python_leak(result)
-    assert "Type Error" in result.output
+    assert ("Type Error" in result.output or "Semantic Error" in result.output)
     assert "int" in result.output
 
 

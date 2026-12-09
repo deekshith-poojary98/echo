@@ -1501,16 +1501,68 @@ class Parser:
         token = self._peek()
         if token.type != type_:
             if token.type == TokenType.EOF:
+                opener = self._unmatched_opener(type_)
+                if opener is not None:
+                    raise ParseError(
+                        f"'{opener.lexeme}' was never closed",
+                        opener.location,
+                        help_text=f"Expected closing '{lexeme}' before end of input.",
+                    )
                 raise ParseError(f"Expected {lexeme}, got end of input", token.location)
             help_text = None
             if type_ == TokenType.SEMICOLON:
-                help_text = "You may be missing a semicolon ';' at the end of the previous statement."
+                if token.type in COMPOUND_OPS:
+                    help_text = (
+                        "Compound assignment is only allowed on names and fields "
+                        "(e.g. x += 1 or this.x += 1), not on index expressions. "
+                        "Write a[i] = a[i] + v."
+                    )
+                else:
+                    help_text = "You may be missing a semicolon ';' at the end of the previous statement."
             elif type_ == TokenType.LEFT_BRACE:
-                help_text = "A block opening '{' is missing. Check function, if/else, while, for, or foreach headers."
+                if token.type == TokenType.EQUAL:
+                    help_text = "Use '==' to compare. A single '=' is assignment."
+                else:
+                    help_text = (
+                        "A block opening '{' is missing. "
+                        "Check function, if/else, while, for, or foreach headers."
+                    )
             elif type_ == TokenType.COLON:
                 help_text = "Loop variables must include a type, e.g. 'foreach item: dynamic in items { ... }'."
             raise ParseError(f"Expected {lexeme}, got '{token.lexeme}'", token.location, help_text=help_text)
         return self._advance()
+
+    def _unmatched_opener(self, closer_type: TokenType) -> Token | None:
+        """Return the opener that the expected closer would finish, if any."""
+        want = {
+            TokenType.RIGHT_BRACE: TokenType.LEFT_BRACE,
+            TokenType.RIGHT_PAREN: TokenType.LEFT_PAREN,
+            TokenType.RIGHT_BRACKET: TokenType.LEFT_BRACKET,
+        }.get(closer_type)
+        if want is None:
+            return None
+        stack: list[Token] = []
+        pairs = {
+            TokenType.LEFT_BRACE: TokenType.RIGHT_BRACE,
+            TokenType.LEFT_PAREN: TokenType.RIGHT_PAREN,
+            TokenType.LEFT_BRACKET: TokenType.RIGHT_BRACKET,
+        }
+        closers = {
+            TokenType.RIGHT_BRACE: TokenType.LEFT_BRACE,
+            TokenType.RIGHT_PAREN: TokenType.LEFT_PAREN,
+            TokenType.RIGHT_BRACKET: TokenType.LEFT_BRACKET,
+        }
+        for index in range(self.pos):
+            token = self.tokens[index]
+            if token.type in pairs:
+                stack.append(token)
+            elif token.type in closers:
+                if stack and stack[-1].type == closers[token.type]:
+                    stack.pop()
+        for token in reversed(stack):
+            if token.type == want:
+                return token
+        return None
 
     def _is_name(self, token: Token) -> bool:
         return token.type in (TokenType.IDENTIFIER, TokenType.TYPE)

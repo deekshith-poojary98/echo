@@ -332,13 +332,34 @@ def _run_repl_snippet(
     session_scope: Scope,
     loader: ModuleLoader,
 ) -> Scope:
+    from echo.errors import ParseError
+    from echo.frontend.ast.nodes import ExpressionStatement
+    from echo.runtime.values import echo_print, stringify
+
     tokens = Lexer().tokenize(source, filename="<repl>")
-    program = Parser(tokens).parse()
+    try:
+        program = Parser(tokens).parse()
+    except ParseError as exc:
+        # Bare expressions at the prompt: allow omitting the trailing ';'.
+        if (
+            "Expected ;" in exc.message
+            and not source.rstrip().endswith(";")
+            and "\n" not in source.rstrip()
+        ):
+            tokens = Lexer().tokenize(source.rstrip() + ";", filename="<repl>")
+            program = Parser(tokens).parse()
+        else:
+            raise
     snippet_scope = session_scope.copy()
     dependencies = _repl_import_dependencies(program, loader, interpreter.host)
     SemanticAnalyzer().analyze(program, dependencies=dependencies, scope=snippet_scope)
     _repl_bind_imports(program, loader, env, interpreter.host)
-    interpreter.execute(program, env)
+    if len(program.statements) == 1 and isinstance(program.statements[0], ExpressionStatement):
+        value = interpreter.evaluate(program.statements[0].expression, env)
+        if value is not None:
+            echo_print(stringify(value))
+    else:
+        interpreter.execute(program, env)
     return snippet_scope
 
 

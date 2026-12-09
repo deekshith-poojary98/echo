@@ -1,0 +1,20 @@
+"""Edit-distance suggestions for diagnostics ("Did you mean …?")."""
+
+from __future__ import annotations
+
+import difflib
+
+
+def did_you_mean(name: str, candidates: list[str] | set[str] | tuple[str, ...], *, n: int = 1) -> str | None:
+    """Return a short hint naming the closest candidate, or None."""
+    options = [item for item in candidates if item and item != name]
+    if not options:
+        return None
+    cutoff = 0.6 if len(name) > 2 else 0.5
+    matches = difflib.get_close_matches(name, options, n=n, cutoff=cutoff)
+    if not matches:
+        return None
+    if len(matches) == 1:
+        return f"Did you mean '{matches[0]}'?"
+    quoted = ", ".join(f"'{item}'" for item in matches)
+    return f"Did you mean {quoted}?"

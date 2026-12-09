@@ -79,6 +79,7 @@ from echo.runtime.builtin_types import builtin_fn_type, builtin_method_fn_type
 from echo.runtime.host import Host
 from echo.runtime.functions import bind_arguments
 from echo.runtime.class_registry import register_class_methods
+from echo.core.suggest import did_you_mean
 from echo.runtime.values import (
     builtin_fn_assignable,
     flatten_union_members,
@@ -241,6 +242,7 @@ class SemanticAnalyzer:
         elif isinstance(statement, AssignmentStatement):
             self._expression(statement.value, scope)
             self._require_assignable(statement.name, statement, scope)
+            self._require_outer_mut(statement.name, statement, scope)
             target = scope.resolve(statement.name)
             if target is not None:
                 self._check_typed_binding(
@@ -253,9 +255,11 @@ class SemanticAnalyzer:
         elif isinstance(statement, CompoundAssignment):
             self._expression(statement.value, scope)
             self._require_assignable(statement.name, statement, scope)
+            self._require_outer_mut(statement.name, statement, scope)
         elif isinstance(statement, IndexAssignment):
             self._require_variable(statement.name, statement, scope)
             self._require_not_const_mutation(statement.name, statement, scope)
+            self._require_outer_mut(statement.name, statement, scope)
             for index in statement.indices:
                 self._expression(index, scope)
             self._expression(statement.value, scope)
@@ -264,6 +268,7 @@ class SemanticAnalyzer:
             self._expression(statement.value, scope)
             if isinstance(statement.object, VariableExpression):
                 self._require_not_const_mutation(statement.object.name, statement, scope)
+                self._require_outer_mut(statement.object.name, statement, scope)
             self._require_field_visible(statement.object, statement.name, statement.location, scope)
             self._require_setter_visible(statement.object, statement.name, statement.location, scope)
         elif isinstance(statement, MemberCompoundAssignment):
@@ -271,6 +276,7 @@ class SemanticAnalyzer:
             self._expression(statement.value, scope)
             if isinstance(statement.object, VariableExpression):
                 self._require_not_const_mutation(statement.object.name, statement, scope)
+                self._require_outer_mut(statement.object.name, statement, scope)
             self._require_field_visible(statement.object, statement.name, statement.location, scope)
             self._require_getter_visible(statement.object, statement.name, statement.location, scope)
             self._require_setter_visible(statement.object, statement.name, statement.location, scope)
@@ -354,10 +360,17 @@ class SemanticAnalyzer:
         elif isinstance(statement, UseStatement):
             if not scope.in_function:
                 raise SemanticError("'use' statements can only be used inside functions", statement.location, code="E1005")
+            function = scope.enclosing_function()
             for name in statement.names:
                 symbol = scope.resolve(name)
                 if symbol is None:
-                    raise SemanticError(f"Cannot import undefined variable '{name}'", statement.location, code="E1006")
+                    hint = did_you_mean(name, scope.known_names())
+                    raise SemanticError(
+                        f"Cannot import undefined variable '{name}'",
+                        statement.location,
+                        help_text=hint,
+                        code="E1006",
+                    )
                 if statement.mutable and not symbol.mutable:
                     if symbol.const:
                         raise SemanticError(
@@ -371,6 +384,8 @@ class SemanticAnalyzer:
                         statement.location,
                         code="E3107",
                     )
+                if statement.mutable and function is not None:
+                    function.mutable_imports.add(name)
         elif isinstance(statement, ExportDeclaration):
             self._export_statement(statement, scope)
         elif isinstance(statement, ImportDeclaration):
@@ -833,10 +848,11 @@ class SemanticAnalyzer:
     def _expression(self, expression: Expression, scope: Scope) -> None:
         if isinstance(expression, VariableExpression):
             if scope.resolve(expression.name) is None:
+                hint = did_you_mean(expression.name, scope.known_names())
                 raise SemanticError(
                     f"Variable '{expression.name}' is not defined",
                     expression.location,
-                    help_text="Declare the variable with a type before using it.",
+                    help_text=hint or "Declare the variable with a type before using it.",
                     code="E1002",
                 )
         elif isinstance(expression, BinaryExpression):
@@ -851,10 +867,12 @@ class SemanticAnalyzer:
                 if symbol is None and class_type is not None:
                     self._check_positional_construction(class_type, expression, scope)
                 elif symbol is None:
+                    hint = did_you_mean(expression.callee.name, scope.known_names())
                     raise SemanticError(
                         f"Function '{expression.callee.name}' is not defined",
                         expression.location,
-                        help_text="Define the function with 'fn name(...) { ... }' before calling it.",
+                        help_text=hint
+                        or "Define the function with 'fn name(...) { ... }' before calling it.",
                         code="E1010",
                     )
                 elif symbol.kind == SymbolKind.FUNCTION:
@@ -901,9 +919,12 @@ class SemanticAnalyzer:
                 else:
                     bare = self._bare_class_type(expression.callee.object, scope)
                     if bare is not None:
+                        candidates = list(bare.methods) + list(bare.type_methods)
+                        hint = did_you_mean(expression.callee.name, candidates)
                         raise SemanticError(
                             f"Unknown method '{expression.callee.name}' on {bare.name}",
                             expression.location,
+                            help_text=hint,
                             code="E2704",
                         )
                     self._expression(expression.callee.object, scope)
@@ -946,9 +967,12 @@ class SemanticAnalyzer:
             else:
                 bare = self._bare_class_type(expression.object, scope)
                 if bare is not None:
+                    candidates = list(bare.methods) + list(bare.type_methods)
+                    hint = did_you_mean(expression.name, candidates)
                     raise SemanticError(
                         f"Unknown method '{expression.name}' on {bare.name}",
                         expression.location,
+                        help_text=hint,
                         code="E2704",
                     )
                 self._expression(expression.object, scope)
@@ -1066,23 +1090,60 @@ class SemanticAnalyzer:
             return
         parameters = self._parameters_from_symbol(symbol)
         try:
-            bound = bind_arguments(symbol.name, parameters, expression.arguments, expression.location)
+            # Arity / keyword validation only — defaults are placeholders here.
+            bind_arguments(symbol.name, parameters, expression.arguments, expression.location)
         except ArgumentError as exc:
             raise SemanticError(exc.message, expression.location, help_text=exc.help_text, code=exc.code) from exc
         types = symbol.param_types or []
-        for index, name in enumerate(symbol.param_names):
-            if index >= len(types):
-                break
-            expected = types[index]
-            if name not in bound:
+        type_by_name = {
+            name: types[index]
+            for index, name in enumerate(symbol.param_names)
+            if index < len(types)
+        }
+        required = [parameter for parameter in parameters if not parameter.variadic]
+        variadic = next((parameter for parameter in parameters if parameter.variadic), None)
+        positional_index = 0
+        # Only type-check values from the call site. Synthetic default placeholders
+        # are LiteralExpression(None) and must not be checked as void.
+        for argument in expression.arguments:
+            if argument.name is not None:
+                # Keyword for a variadic param supplies the whole rest list, not
+                # one element — skip the element-type check (runtime still validates).
+                if variadic is not None and argument.name == variadic.name:
+                    continue
+                expected = type_by_name.get(argument.name)
+                if expected is not None:
+                    self._check_typed_binding(
+                        argument.value,
+                        expected,
+                        scope,
+                        expression.location,
+                        argument.name,
+                    )
                 continue
-            self._check_typed_binding(
-                bound[name],
-                expected,
-                scope,
-                expression.location,
-                name,
-            )
+            if positional_index < len(required):
+                parameter = required[positional_index]
+                positional_index += 1
+                expected = type_by_name.get(parameter.name)
+                if expected is not None:
+                    self._check_typed_binding(
+                        argument.value,
+                        expected,
+                        scope,
+                        expression.location,
+                        parameter.name,
+                    )
+                continue
+            if variadic is not None:
+                expected = type_by_name.get(variadic.name)
+                if expected is not None:
+                    self._check_typed_binding(
+                        argument.value,
+                        expected,
+                        scope,
+                        expression.location,
+                        variadic.name,
+                    )
 
     def _check_function_type_arity(self, function_type: FunctionType, expression: CallExpression) -> None:
         if any(argument.name for argument in expression.arguments):
@@ -1708,13 +1769,32 @@ class SemanticAnalyzer:
         if isinstance(expected, UnionType):
             self._check_value_against_union(expression, expected, scope, location, name)
             return
+        if isinstance(expected, TypeName) and expected.name == "dynamic":
+            return
+        # Object / exact shapes need field-level checks — not a coarse "hash" label.
+        if isinstance(expected, ObjectType):
+            if isinstance(expression, HashLiteral):
+                self._check_hash_literal_against_object(expression, expected, scope, location, name)
+                return
+            if isinstance(expression, VariableExpression):
+                symbol = scope.resolve(expression.name)
+                if symbol is None or symbol.declared_type is None:
+                    return
+                if type_assignable(symbol.declared_type, expected):
+                    return
+                if isinstance(symbol.declared_type, ObjectType):
+                    raise SemanticError(
+                        f"Cannot assign {format_type(symbol.declared_type)} to {format_type(expected)} variable '{name}'",
+                        location,
+                        help_text="An open hash type is not assignable to an exact type (it might have extra fields).",
+                        code="E2001",
+                    )
+            return
         if isinstance(expression, VariableExpression):
             symbol = scope.resolve(expression.name)
             if symbol is not None and symbol.declared_type is not None:
                 actual = self._resolve_type(symbol.declared_type, scope)
                 if isinstance(actual, TypeName) and actual.name == "dynamic":
-                    return
-                if isinstance(expected, TypeName) and expected.name == "dynamic":
                     return
                 if type_assignable(actual, expected):
                     return
@@ -1723,24 +1803,36 @@ class SemanticAnalyzer:
                     location,
                     code="E2001",
                 )
-        if not isinstance(expected, ObjectType):
-            return
+        inferred = self._inferred_value_type(expression)
+        if inferred is not None:
+            if type_assignable(inferred, expected):
+                return
+            raise SemanticError(
+                f"Cannot assign {format_type(inferred)} to {format_type(expected)} variable '{name}'",
+                location,
+                code="E2001",
+            )
+
+    def _inferred_value_type(self, expression: Expression) -> TypeAnnotation | None:
+        """Best-effort static type for literals (and similar) so ``elang check`` can catch mismatches."""
+        if isinstance(expression, LiteralExpression):
+            value = expression.value
+            if isinstance(value, bool):
+                return TypeName(expression.location, "bool")
+            if isinstance(value, int):
+                return TypeName(expression.location, "int")
+            if isinstance(value, float):
+                return TypeName(expression.location, "float")
+            if value is None:
+                return TypeName(expression.location, "void")
+            return None
+        if isinstance(expression, (StringLiteralExpression, StringInterpolation)):
+            return TypeName(expression.location, "str")
+        if isinstance(expression, ListLiteral):
+            return TypeName(expression.location, "list")
         if isinstance(expression, HashLiteral):
-            self._check_hash_literal_against_object(expression, expected, scope, location, name)
-            return
-        if isinstance(expression, VariableExpression):
-            symbol = scope.resolve(expression.name)
-            if symbol is None or symbol.declared_type is None:
-                return
-            if type_assignable(symbol.declared_type, expected):
-                return
-            if isinstance(symbol.declared_type, ObjectType):
-                raise SemanticError(
-                    f"Cannot assign {format_type(symbol.declared_type)} to {format_type(expected)} variable '{name}'",
-                    location,
-                    help_text="An open hash type is not assignable to an exact type (it might have extra fields).",
-                    code="E2001",
-                )
+            return TypeName(expression.location, "hash")
+        return None
 
     def _check_value_against_union(
         self,
@@ -1798,6 +1890,16 @@ class SemanticAnalyzer:
                     location,
                     code="E2001",
                 )
+            return
+        inferred = self._inferred_value_type(expression)
+        if inferred is not None:
+            if type_assignable(inferred, expected):
+                return
+            raise SemanticError(
+                f"Cannot assign {format_type(inferred)} to {format_type(expected)} variable '{name}'",
+                location,
+                code="E2001",
+            )
 
     def _check_hash_literal_against_object(
         self,
@@ -1846,6 +1948,30 @@ class SemanticAnalyzer:
                 code="E3106",
             )
         self._require_variable(name, statement, scope)
+
+    def _require_outer_mut(self, name: str, node: Statement | Expression, scope: Scope) -> None:
+        """Mirror runtime ``use mut`` for same-module outer bindings (Model A).
+
+        Cross-module ``import`` bindings are not covered by ``use mut`` — mutating
+        an imported collection shares object identity (see module-semantics §8).
+        """
+        function = scope.enclosing_function()
+        if function is None:
+            return
+        owner = scope.binding_scope(name)
+        if owner is None or owner.is_within(function):
+            return
+        symbol = scope.resolve(name)
+        if symbol is not None and symbol.imported:
+            return
+        if name in function.mutable_imports:
+            return
+        raise SemanticError(
+            f"Cannot modify outer variable '{name}' without 'use mut'",
+            node.location,
+            help_text=f"Use 'use mut {name};' inside the function before mutating that imported variable.",
+            code="E2003",
+        )
 
     def _require_not_const_mutation(self, name: str, node: Statement | Expression, scope: Scope) -> None:
         symbol = scope.resolve(name)
@@ -1896,14 +2022,16 @@ class SemanticAnalyzer:
         if symbol is not None and method == "reverse" and isinstance(symbol.declared_type, TypeName) and symbol.declared_type.name == "str":
             return
         self._require_not_const_mutation(target_name, expression, scope)
+        self._require_outer_mut(target_name, expression, scope)
 
     def _require_variable(self, name: str, statement: Statement, scope: Scope) -> None:
         symbol = scope.resolve(name)
         if symbol is None or symbol.kind != SymbolKind.VARIABLE:
+            hint = did_you_mean(name, scope.known_names())
             raise SemanticError(
                 f"Variable '{name}' is not declared",
                 statement.location,
-                help_text='Declare variables with a type before assigning, e.g. name: str = "Echo";',
+                help_text=hint or 'Declare variables with a type before assigning, e.g. name: str = "Echo";',
                 code="E1011",
             )
 

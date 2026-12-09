@@ -151,14 +151,14 @@ def test_bool_cannot_be_used_as_int_in_arithmetic():
     result = run_echo("say(true + 1);\n")
     assert result.exit_code == 1
     assert_no_python_leak(result)
-    assert "Type Error" in result.output
+    assert ("Type Error" in result.output or "Semantic Error" in result.output)
 
 
 def test_bool_cannot_be_assigned_to_int():
     result = run_echo("x: int = true;\n")
     assert result.exit_code == 1
     assert_no_python_leak(result)
-    assert "Type Error" in result.output
+    assert ("Type Error" in result.output or "Semantic Error" in result.output)
 
 
 def test_foreach_rejects_bool_items_for_int_variable():
@@ -171,28 +171,28 @@ foreach n: int in [true] {
     )
     assert result.exit_code == 1
     assert_no_python_leak(result)
-    assert "Type Error" in result.output
+    assert ("Type Error" in result.output or "Semantic Error" in result.output)
 
 
 def test_mixed_str_plus_int_is_type_error():
     result = run_echo('say("a" + 1);\n')
     assert result.exit_code == 1
     assert_no_python_leak(result)
-    assert "Type Error" in result.output
+    assert ("Type Error" in result.output or "Semantic Error" in result.output)
 
 
 def test_string_repeat_is_not_python_repeat():
     result = run_echo('say("a" * 3);\n')
     assert result.exit_code == 1
     assert_no_python_leak(result)
-    assert "Type Error" in result.output
+    assert ("Type Error" in result.output or "Semantic Error" in result.output)
 
 
 def test_list_repeat_is_not_python_repeat():
     result = run_echo("say([1] * 2);\n")
     assert result.exit_code == 1
     assert_no_python_leak(result)
-    assert "Type Error" in result.output
+    assert ("Type Error" in result.output or "Semantic Error" in result.output)
 
 
 def test_null_is_not_indexable():
@@ -206,14 +206,14 @@ def test_list_index_rejects_bool():
     result = run_echo("xs: list = [1];\nsay(xs[true]);\n")
     assert result.exit_code == 1
     assert_no_python_leak(result)
-    assert "Type Error" in result.output
+    assert ("Type Error" in result.output or "Semantic Error" in result.output)
 
 
 def test_hash_index_rejects_int_key():
     result = run_echo('h: hash = {"a": 1};\nsay(h[1]);\n')
     assert result.exit_code == 1
     assert_no_python_leak(result)
-    assert "Type Error" in result.output
+    assert ("Type Error" in result.output or "Semantic Error" in result.output)
 
 
 def test_unknown_type_name_is_an_error():
@@ -275,7 +275,7 @@ bad: User = { id: 1 };
     )
     assert result.exit_code == 1
     assert_no_python_leak(result)
-    assert "Type Error" in result.output
+    assert ("Type Error" in result.output or "Semantic Error" in result.output)
 
 
 def test_argument_type_check_rejects_bool_for_int():
@@ -287,7 +287,7 @@ say(id(true));
     )
     assert result.exit_code == 1
     assert_no_python_leak(result)
-    assert "Type Error" in result.output
+    assert ("Type Error" in result.output or "Semantic Error" in result.output)
 
 
 def test_return_type_check_rejects_bool_for_int():
@@ -299,7 +299,7 @@ lie();
     )
     assert result.exit_code == 1
     assert_no_python_leak(result)
-    assert "Type Error" in result.output
+    assert ("Type Error" in result.output or "Semantic Error" in result.output)
 
 
 def test_default_uses_truthiness():

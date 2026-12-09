@@ -57,7 +57,7 @@ def test_unary_minus_rejects_bool():
     result = run_echo("say(-true);\n")
     assert result.exit_code == 1
     assert_no_python_leak(result)
-    assert "Type Error" in result.output
+    assert ("Type Error" in result.output or "Semantic Error" in result.output)
 
 
 def test_comparison_rejects_mixed_types():

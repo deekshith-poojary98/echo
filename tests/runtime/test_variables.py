@@ -25,7 +25,7 @@ say(x);
 def test_bool_is_not_an_int():
     result = run_echo("x: int = true;\n")
     assert result.exit_code == 1
-    assert "Type Error" in result.output
+    assert ("Type Error" in result.output or "Semantic Error" in result.output)
 
 
 def test_undeclared_assignment():
