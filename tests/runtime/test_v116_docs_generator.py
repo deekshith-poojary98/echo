@@ -45,7 +45,20 @@ def test_std_inventory_lists_every_install_tree_module():
             assert f"`{name}`" in text, f"{specifier}:{name}"
 
 
-def test_built_in_methods_mentions_every_builtin():
-    docs = (REPO_ROOT / "docs" / "standard-library" / "built-in-methods.md").read_text(encoding="utf-8")
+def test_library_docs_mention_every_builtin():
+    library_dir = REPO_ROOT / "docs" / "library"
+    docs = "\n".join(
+        path.read_text(encoding="utf-8")
+        for path in sorted(library_dir.glob("*.md"))
+        if path.name != "index.md"
+    )
     missing = [name for name in sorted(builtin_names()) if name not in docs]
-    assert not missing, f"built-in-methods.md missing builtins: {missing}"
+    assert not missing, f"docs/library missing builtins: {missing}"
+
+
+def test_built_in_methods_points_at_library():
+    stub = (REPO_ROOT / "docs" / "standard-library" / "built-in-methods.md").read_text(
+        encoding="utf-8"
+    )
+    assert "/library/index" in stub
+    assert "moved" in stub.lower()
