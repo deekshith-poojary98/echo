@@ -120,4 +120,4 @@ def test_std_os_run_respects_allow_run(tmp_path: Path) -> None:
             """,
         },
     )
-    assert_echo_error(run_entry(tmp_path, host=Host(allow_run=False)), "E2801")
+    assert_echo_error(run_entry(tmp_path, host=Host(require_std=False, allow_run=False)), "E2801")

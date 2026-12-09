@@ -37,6 +37,12 @@ class ExecutionResult:
         return self.output.splitlines()
 
 
+def full_prelude_host(**kwargs) -> Host:
+    """Host with the legacy dual-path prelude (peeled std names included)."""
+    kwargs.setdefault("require_std", False)
+    return Host(**kwargs)
+
+
 def run_echo(
     source: str,
     *,
@@ -44,6 +50,7 @@ def run_echo(
     host: Host | None = None,
     stdin_lines: list[str] | None = None,
 ) -> ExecutionResult:
+    host = host if host is not None else full_prelude_host()
     stdout = StringIO()
     with redirect_stdout(stdout):
         try:

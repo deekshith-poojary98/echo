@@ -32,15 +32,23 @@ elang program.echo --plain
 
 Known quirk (product bug, not a docs fiction): when an abort includes a call stack, plain mode may print a doubled header `Stack: Stack:` because the printer prefixes `Stack:` onto a body that already starts with `Stack:`. Rich (non-plain) output does not show that doubled title the same way. See [Errors and Troubleshooting](/errors-diagnostics/errors-and-troubleshooting#plain-mode-stack-header).
 
-### Require std imports
+### Prelude policy (require-std by default)
 
 ```bash
-elang --require-std program.echo
-elang check --require-std program.echo
-elang builtins --require-std
+elang program.echo
+elang check program.echo
+elang builtins
 ```
 
-Hides peeled stdlib names (`httpGet`, `readFile`, `regexMatch`, …) from the prelude so programs must `import … from "std/…"`. Default remains dual-path (prelude + `std/…`). Core names like `say` stay. See module semantics (**2.0.7**).
+By default, peeled stdlib names (`httpGet`, `readFile`, `regexMatch`, …) are **not** in the prelude — import them from `std/…`. Core names like `say` stay. For the legacy dual-path prelude (peeled names included):
+
+```bash
+elang --full-prelude program.echo
+elang check --full-prelude program.echo
+elang builtins --full-prelude
+```
+
+`--require-std` is still accepted and matches the default. See module semantics (**2.0.7**, default flipped for learnability).
 
 ### Version
 

@@ -141,7 +141,7 @@ say(resp["status"]);
 def test_http_get_or_denied_still_aborts():
     result = run_echo(
         'httpGetOr("https://example.com/", null);\n',
-        host=Host(allow_http=False),
+        host=Host(require_std=False, allow_http=False),
     )
     assert result.exit_code == 1
     assert_no_python_leak(result)

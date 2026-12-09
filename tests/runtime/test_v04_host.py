@@ -16,7 +16,7 @@ def test_args_empty_by_default():
 def test_args_returns_program_arguments():
     result = run_echo(
         "foreach flag: str in args() { say(flag); }\n",
-        host=Host(args=["input.txt", "--verbose"]),
+        host=Host(require_std=False, args=["input.txt", "--verbose"]),
     )
     assert result.exit_code == 0, result.output
     assert result.lines == ["input.txt", "--verbose"]
@@ -31,7 +31,10 @@ def test_args_rejects_extra_arguments():
 
 def test_cli_passes_remainder_after_dash_dash(tmp_path):
     app = tmp_path / "app.echo"
-    app.write_text("foreach flag: str in args() { say(flag); }\n", encoding="utf-8")
+    app.write_text(
+        'import args from "std/os";\nforeach flag: str in args() { say(flag); }\n',
+        encoding="utf-8",
+    )
     stdout = StringIO()
     with redirect_stdout(stdout):
         code = main([str(app), "--plain", "--", "one", "--verbose"])
@@ -41,7 +44,10 @@ def test_cli_passes_remainder_after_dash_dash(tmp_path):
 
 def test_cli_treats_extra_positionals_as_program_args(tmp_path):
     app = tmp_path / "app.echo"
-    app.write_text("foreach flag: str in args() { say(flag); }\n", encoding="utf-8")
+    app.write_text(
+        'import args from "std/os";\nforeach flag: str in args() { say(flag); }\n',
+        encoding="utf-8",
+    )
     stdout = StringIO()
     with redirect_stdout(stdout):
         code = main([str(app), "--plain", "alpha", "beta"])
@@ -52,7 +58,7 @@ def test_cli_treats_extra_positionals_as_program_args(tmp_path):
 def test_env_reads_host_map():
     result = run_echo(
         'say(env("CITY"));\n',
-        host=Host(environ={"CITY": "Bengaluru"}),
+        host=Host(require_std=False, environ={"CITY": "Bengaluru"}),
     )
     assert result.exit_code == 0, result.output
     assert result.output.strip() == "Bengaluru"
@@ -61,14 +67,14 @@ def test_env_reads_host_map():
 def test_env_empty_string_is_set():
     result = run_echo(
         'say(env("EMPTY") == "");\n',
-        host=Host(environ={"EMPTY": ""}),
+        host=Host(require_std=False, environ={"EMPTY": ""}),
     )
     assert result.exit_code == 0, result.output
     assert result.output.strip() == "true"
 
 
 def test_env_missing_aborts():
-    result = run_echo('say(env("MISSING"));\n', host=Host(environ={}))
+    result = run_echo('say(env("MISSING"));\n', host=Host(require_std=False, environ={}))
     assert result.exit_code == 1
     assert_no_python_leak(result)
     assert "not set" in result.output
@@ -77,7 +83,7 @@ def test_env_missing_aborts():
 def test_env_or_fallback():
     result = run_echo(
         'say(envOr("CITY", "unknown"));\nsay(envOr("HOME", "no"));\n',
-        host=Host(environ={"HOME": "/tmp"}),
+        host=Host(require_std=False, environ={"HOME": "/tmp"}),
     )
     assert result.exit_code == 0, result.output
     assert result.lines == ["unknown", "/tmp"]
@@ -92,7 +98,7 @@ text: str = readFile("notes.txt");
 writeFile("out.txt", text + "!");
 say(readFile("out.txt"));
 """,
-        host=Host(cwd=tmp_path),
+        host=Host(require_std=False, cwd=tmp_path),
     )
     assert result.exit_code == 0, result.output
     assert result.output.strip() == "hello!"
@@ -100,14 +106,14 @@ say(readFile("out.txt"));
 
 
 def test_read_file_missing_is_echo_error(tmp_path):
-    result = run_echo('say(readFile("nope.txt"));\n', host=Host(cwd=tmp_path))
+    result = run_echo('say(readFile("nope.txt"));\n', host=Host(require_std=False, cwd=tmp_path))
     assert result.exit_code == 1
     assert_no_python_leak(result)
     assert "file not found" in result.output
 
 
 def test_file_denied_on_restricted_host():
-    result = run_echo('say(readFile("notes.txt"));\n', host=Host(allow_files=False))
+    result = run_echo('say(readFile("notes.txt"));\n', host=Host(require_std=False, allow_files=False))
     assert result.exit_code == 1
     assert_no_python_leak(result)
     assert "not available in this host" in result.output
@@ -122,14 +128,14 @@ say(fileExists("notes.txt"));
 say(fileExists("missing.txt"));
 say(fileExists("folder"));
 """,
-        host=Host(cwd=tmp_path),
+        host=Host(require_std=False, cwd=tmp_path),
     )
     assert result.exit_code == 0, result.output
     assert result.lines == ["true", "false", "false"]
 
 
 def test_file_exists_denied_on_restricted_host():
-    result = run_echo('say(fileExists("notes.txt"));\n', host=Host(allow_files=False))
+    result = run_echo('say(fileExists("notes.txt"));\n', host=Host(require_std=False, allow_files=False))
     assert result.exit_code == 1
     assert_no_python_leak(result)
     assert "not available in this host" in result.output
@@ -187,7 +193,7 @@ def test_imported_module_sees_same_args(tmp_path):
             """,
         },
     )
-    result = run_entry(tmp_path, host=Host(args=["shared"]))
+    result = run_entry(tmp_path, host=Host(require_std=False, args=["shared"]))
     assert_success(result, "shared")
 
 
@@ -205,14 +211,19 @@ say(writeJson(1));
 
 
 def test_json_report_example_summarizes_and_writes(tmp_path):
-    source = (REPO_ROOT / "examples" / "json_report.echo").read_text(encoding="utf-8")
+    from echo.cli.main import run_file
+    from helpers import ExecutionResult
+
     sample = str(REPO_ROOT / "examples" / "sample_jobs.json")
     out = tmp_path / "report.json"
-    result = run_echo(
-        source,
-        filename="json_report.echo",
-        host=Host(args=[sample, str(out)]),
-    )
+    stdout = StringIO()
+    with redirect_stdout(stdout):
+        code = run_file(
+            str(REPO_ROOT / "examples" / "json_report.echo"),
+            plain=True,
+            host=Host(args=[sample, str(out)]),
+        )
+    result = ExecutionResult(code, stdout.getvalue())
     assert result.exit_code == 0, result.output
     assert_no_python_leak(result)
     assert "wrote" in result.output
@@ -223,7 +234,7 @@ def test_json_report_example_summarizes_and_writes(tmp_path):
 
 
 def test_cwd_returns_host_directory(tmp_path):
-    result = run_echo("say(cwd());\n", host=Host(cwd=tmp_path))
+    result = run_echo("say(cwd());\n", host=Host(require_std=False, cwd=tmp_path))
     assert result.exit_code == 0, result.output
     assert result.output.strip() == str(tmp_path.resolve())
 
@@ -266,14 +277,14 @@ say(isDir("folder"));
 say(isDir("notes.txt"));
 say(isDir("missing"));
 """,
-        host=Host(cwd=tmp_path),
+        host=Host(require_std=False, cwd=tmp_path),
     )
     assert result.exit_code == 0, result.output
     assert result.lines == ["true", "false", "false"]
 
 
 def test_is_dir_denied_on_restricted_host():
-    result = run_echo('say(isDir("folder"));\n', host=Host(allow_files=False))
+    result = run_echo('say(isDir("folder"));\n', host=Host(require_std=False, allow_files=False))
     assert result.exit_code == 1
     assert_no_python_leak(result)
     assert "not available in this host" in result.output
@@ -283,19 +294,19 @@ def test_list_files_sorted_names(tmp_path):
     (tmp_path / "b.txt").write_text("b", encoding="utf-8")
     (tmp_path / "a.txt").write_text("a", encoding="utf-8")
     (tmp_path / "sub").mkdir()
-    result = run_echo('say(listFiles("."));\n', host=Host(cwd=tmp_path))
+    result = run_echo('say(listFiles("."));\n', host=Host(require_std=False, cwd=tmp_path))
     assert result.exit_code == 0, result.output
     assert result.output.strip() == '["a.txt", "b.txt", "sub"]'
 
 
 def test_list_files_empty_directory(tmp_path):
-    result = run_echo('say(listFiles("."));\n', host=Host(cwd=tmp_path))
+    result = run_echo('say(listFiles("."));\n', host=Host(require_std=False, cwd=tmp_path))
     assert result.exit_code == 0, result.output
     assert result.output.strip() == "[]"
 
 
 def test_list_files_missing_is_echo_error(tmp_path):
-    result = run_echo('say(listFiles("nope"));\n', host=Host(cwd=tmp_path))
+    result = run_echo('say(listFiles("nope"));\n', host=Host(require_std=False, cwd=tmp_path))
     assert result.exit_code == 1
     assert_no_python_leak(result)
     assert "directory not found" in result.output
@@ -303,14 +314,14 @@ def test_list_files_missing_is_echo_error(tmp_path):
 
 def test_list_files_rejects_file_path(tmp_path):
     (tmp_path / "notes.txt").write_text("hello", encoding="utf-8")
-    result = run_echo('say(listFiles("notes.txt"));\n', host=Host(cwd=tmp_path))
+    result = run_echo('say(listFiles("notes.txt"));\n', host=Host(require_std=False, cwd=tmp_path))
     assert result.exit_code == 1
     assert_no_python_leak(result)
     assert "not a directory" in result.output
 
 
 def test_list_files_denied_on_restricted_host():
-    result = run_echo('say(listFiles("."));\n', host=Host(allow_files=False))
+    result = run_echo('say(listFiles("."));\n', host=Host(require_std=False, allow_files=False))
     assert result.exit_code == 1
     assert_no_python_leak(result)
     assert "not available in this host" in result.output
@@ -323,7 +334,7 @@ mkdir("out");
 say(isDir("out"));
 say(listFiles("out"));
 """,
-        host=Host(cwd=tmp_path),
+        host=Host(require_std=False, cwd=tmp_path),
     )
     assert result.exit_code == 0, result.output
     assert result.lines == ["true", "[]"]
@@ -331,13 +342,13 @@ say(listFiles("out"));
 
 
 def test_mkdir_method_form(tmp_path):
-    result = run_echo('"nested".mkdir();\nsay(isDir("nested"));\n', host=Host(cwd=tmp_path))
+    result = run_echo('"nested".mkdir();\nsay(isDir("nested"));\n', host=Host(require_std=False, cwd=tmp_path))
     assert result.exit_code == 0, result.output
     assert result.output.strip() == "true"
 
 
 def test_mkdir_missing_parent_aborts(tmp_path):
-    result = run_echo('mkdir("missing/child");\n', host=Host(cwd=tmp_path))
+    result = run_echo('mkdir("missing/child");\n', host=Host(require_std=False, cwd=tmp_path))
     assert result.exit_code == 1
     assert_no_python_leak(result)
     assert "parent directory not found" in result.output
@@ -346,7 +357,7 @@ def test_mkdir_missing_parent_aborts(tmp_path):
 
 def test_mkdir_file_in_the_way_aborts(tmp_path):
     (tmp_path / "notes.txt").write_text("hello", encoding="utf-8")
-    result = run_echo('mkdir("notes.txt");\n', host=Host(cwd=tmp_path))
+    result = run_echo('mkdir("notes.txt");\n', host=Host(require_std=False, cwd=tmp_path))
     assert result.exit_code == 1
     assert_no_python_leak(result)
     assert "file in the way" in result.output
@@ -355,7 +366,7 @@ def test_mkdir_file_in_the_way_aborts(tmp_path):
 
 def test_mkdir_existing_directory_aborts(tmp_path):
     (tmp_path / "out").mkdir()
-    result = run_echo('mkdir("out");\n', host=Host(cwd=tmp_path))
+    result = run_echo('mkdir("out");\n', host=Host(require_std=False, cwd=tmp_path))
     assert result.exit_code == 1
     assert_no_python_leak(result)
     assert "already exists" in result.output
@@ -369,7 +380,7 @@ def test_mkdir_rejects_non_string_path():
 
 
 def test_mkdir_denied_on_restricted_host():
-    result = run_echo('mkdir("out");\n', host=Host(allow_files=False))
+    result = run_echo('mkdir("out");\n', host=Host(require_std=False, allow_files=False))
     assert result.exit_code == 1
     assert_no_python_leak(result)
     assert "not available in this host" in result.output
@@ -382,7 +393,7 @@ def test_remove_file_deletes_file(tmp_path):
 removeFile("notes.txt");
 say(fileExists("notes.txt"));
 """,
-        host=Host(cwd=tmp_path),
+        host=Host(require_std=False, cwd=tmp_path),
     )
     assert result.exit_code == 0, result.output
     assert result.output.strip() == "false"
@@ -390,7 +401,7 @@ say(fileExists("notes.txt"));
 
 
 def test_remove_file_missing_aborts(tmp_path):
-    result = run_echo('removeFile("missing.txt");\n', host=Host(cwd=tmp_path))
+    result = run_echo('removeFile("missing.txt");\n', host=Host(require_std=False, cwd=tmp_path))
     assert result.exit_code == 1
     assert_no_python_leak(result)
     assert "file not found" in result.output
@@ -398,7 +409,7 @@ def test_remove_file_missing_aborts(tmp_path):
 
 def test_remove_file_directory_aborts(tmp_path):
     (tmp_path / "out").mkdir()
-    result = run_echo('removeFile("out");\n', host=Host(cwd=tmp_path))
+    result = run_echo('removeFile("out");\n', host=Host(require_std=False, cwd=tmp_path))
     assert result.exit_code == 1
     assert_no_python_leak(result)
     assert "not a file" in result.output
@@ -414,7 +425,7 @@ def test_remove_file_rejects_non_string_path():
 
 def test_remove_file_denied_on_restricted_host(tmp_path):
     (tmp_path / "notes.txt").write_text("hello", encoding="utf-8")
-    result = run_echo('removeFile("notes.txt");\n', host=Host(allow_files=False, cwd=tmp_path))
+    result = run_echo('removeFile("notes.txt");\n', host=Host(require_std=False, allow_files=False, cwd=tmp_path))
     assert result.exit_code == 1
     assert_no_python_leak(result)
     assert "not available in this host" in result.output
@@ -431,7 +442,7 @@ def test_remove_file_unlinks_symlink_not_target(tmp_path):
 removeFile("alias.txt");
 say(fileExists("notes.txt"));
 """,
-        host=Host(cwd=tmp_path),
+        host=Host(require_std=False, cwd=tmp_path),
     )
     assert result.exit_code == 0, result.output
     assert result.output.strip() == "true"
@@ -447,7 +458,7 @@ def test_remove_file_unlinks_symlink_to_directory(tmp_path):
     (target / "keep.txt").write_text("keep", encoding="utf-8")
     link = tmp_path / "alias"
     link.symlink_to("out")
-    result = run_echo('removeFile("alias");\nsay(isDir("out"));\n', host=Host(cwd=tmp_path))
+    result = run_echo('removeFile("alias");\nsay(isDir("out"));\n', host=Host(require_std=False, cwd=tmp_path))
     assert result.exit_code == 0, result.output
     assert result.output.strip() == "true"
     assert target.is_dir()
@@ -504,7 +515,7 @@ def test_copy_file_copies_bytes(tmp_path):
 copyFile("src.bin", "dest.bin");
 say(fileExists("dest.bin"));
 """,
-        host=Host(cwd=tmp_path),
+        host=Host(require_std=False, cwd=tmp_path),
     )
     assert result.exit_code == 0, result.output
     assert result.output.strip() == "true"
@@ -514,13 +525,13 @@ say(fileExists("dest.bin"));
 def test_copy_file_overwrites_existing_file(tmp_path):
     (tmp_path / "src.txt").write_bytes(b"new")
     (tmp_path / "dest.txt").write_bytes(b"old")
-    result = run_echo('copyFile("src.txt", "dest.txt");\n', host=Host(cwd=tmp_path))
+    result = run_echo('copyFile("src.txt", "dest.txt");\n', host=Host(require_std=False, cwd=tmp_path))
     assert result.exit_code == 0, result.output
     assert (tmp_path / "dest.txt").read_bytes() == b"new"
 
 
 def test_copy_file_missing_src_aborts(tmp_path):
-    result = run_echo('copyFile("missing.bin", "out.bin");\n', host=Host(cwd=tmp_path))
+    result = run_echo('copyFile("missing.bin", "out.bin");\n', host=Host(require_std=False, cwd=tmp_path))
     assert result.exit_code == 1
     assert_no_python_leak(result)
     assert "file not found" in result.output
@@ -528,7 +539,7 @@ def test_copy_file_missing_src_aborts(tmp_path):
 
 def test_copy_file_missing_dest_parent_aborts(tmp_path):
     (tmp_path / "src.bin").write_bytes(b"x")
-    result = run_echo('copyFile("src.bin", "nope/out.bin");\n', host=Host(cwd=tmp_path))
+    result = run_echo('copyFile("src.bin", "nope/out.bin");\n', host=Host(require_std=False, cwd=tmp_path))
     assert result.exit_code == 1
     assert_no_python_leak(result)
     assert "parent directory not found" in result.output
@@ -537,7 +548,7 @@ def test_copy_file_missing_dest_parent_aborts(tmp_path):
 def test_copy_file_directory_dest_aborts(tmp_path):
     (tmp_path / "src.bin").write_bytes(b"x")
     (tmp_path / "out").mkdir()
-    result = run_echo('copyFile("src.bin", "out");\n', host=Host(cwd=tmp_path))
+    result = run_echo('copyFile("src.bin", "out");\n', host=Host(require_std=False, cwd=tmp_path))
     assert result.exit_code == 1
     assert_no_python_leak(result)
     assert "directory" in result.output
@@ -546,7 +557,7 @@ def test_copy_file_directory_dest_aborts(tmp_path):
 
 def test_copy_file_directory_src_aborts(tmp_path):
     (tmp_path / "folder").mkdir()
-    result = run_echo('copyFile("folder", "out.bin");\n', host=Host(cwd=tmp_path))
+    result = run_echo('copyFile("folder", "out.bin");\n', host=Host(require_std=False, cwd=tmp_path))
     assert result.exit_code == 1
     assert_no_python_leak(result)
     assert "not a file" in result.output
@@ -554,7 +565,7 @@ def test_copy_file_directory_src_aborts(tmp_path):
 
 def test_read_file_directory_is_not_a_file(tmp_path):
     (tmp_path / "folder").mkdir()
-    result = run_echo('say(readFile("folder"));\n', host=Host(cwd=tmp_path))
+    result = run_echo('say(readFile("folder"));\n', host=Host(require_std=False, cwd=tmp_path))
     assert result.exit_code == 1
     assert_no_python_leak(result)
     assert "not a file" in result.output
@@ -564,7 +575,7 @@ def test_copy_file_denied_on_restricted_host(tmp_path):
     (tmp_path / "src.bin").write_bytes(b"x")
     result = run_echo(
         'copyFile("src.bin", "dest.bin");\n',
-        host=Host(allow_files=False, cwd=tmp_path),
+        host=Host(require_std=False, allow_files=False, cwd=tmp_path),
     )
     assert result.exit_code == 1
     assert_no_python_leak(result)
@@ -598,7 +609,7 @@ def test_path_join_available_on_restricted_host():
 
     result = run_echo(
         'say(pathJoin("a", "b"));\n',
-        host=Host(allow_files=False, allow_run=False),
+        host=Host(require_std=False, allow_files=False, allow_run=False),
     )
     assert result.exit_code == 0, result.output
     assert result.output.strip() == str(Path("a") / "b")
@@ -645,7 +656,7 @@ def test_run_rejects_non_string_args():
 
 
 def test_run_denied_on_restricted_host():
-    result = run_echo('run("true", []);\n', host=Host(allow_run=False))
+    result = run_echo('run("true", []);\n', host=Host(require_std=False, allow_run=False))
     assert result.exit_code == 1
     assert_no_python_leak(result)
     assert "not available in this host" in result.output
@@ -663,7 +674,7 @@ say(out["stdout"].contains("ECHO_LEAK_SECRET="));
 say(out["stdout"].contains("ECHO_SANDBOX_MARKER=1"));
 say(envOr("ECHO_LEAK_SECRET", "missing"));
 """,
-        host=Host(environ={"ECHO_SANDBOX_MARKER": "1"}),
+        host=Host(require_std=False, environ={"ECHO_SANDBOX_MARKER": "1"}),
     )
     assert result.exit_code == 0, result.output
     assert_no_python_leak(result)
@@ -685,7 +696,7 @@ say(out["stdout"].contains("ECHO_INHERIT_MARKER=visible"));
 
 def test_host_run_process_uses_configured_environ(monkeypatch):
     monkeypatch.setenv("ECHO_LEAK_SECRET", "should-not-leak")
-    host = Host(environ={"ECHO_SANDBOX_MARKER": "1"})
+    host = Host(require_std=False, environ={"ECHO_SANDBOX_MARKER": "1"})
     completed = host.run_process("env", [])
     stdout = str(completed["stdout"])
     assert completed["code"] == 0
@@ -694,7 +705,7 @@ def test_host_run_process_uses_configured_environ(monkeypatch):
 
 
 def test_host_run_process_respects_allow_run():
-    host = Host(allow_run=False)
+    host = Host(require_std=False, allow_run=False)
     try:
         host.run_process("true", [])
     except PermissionError:

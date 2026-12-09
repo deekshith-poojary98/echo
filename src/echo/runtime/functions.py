@@ -134,9 +134,13 @@ def bind_arguments(
 
     for name, value in keyword.items():
         if name not in names:
+            from echo.core.suggest import did_you_mean
+
+            hint = did_you_mean(name, names)
             raise ArgumentError(
                 f"Function '{function_name}' got an unexpected keyword argument '{name}'",
                 location,
+                help_text=hint,
                 code="E2203",
             )
         if name in bound or (variadic is not None and name == variadic.name and extra):

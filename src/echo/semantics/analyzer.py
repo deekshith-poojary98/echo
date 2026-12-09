@@ -154,7 +154,7 @@ class SemanticAnalyzer:
 
     @staticmethod
     def prelude_scope(location: SourceLocation, host: Host | None = None) -> Scope:
-        require_std = bool(host.require_std) if host is not None else False
+        require_std = bool(host.require_std) if host is not None else True
         return SemanticAnalyzer.module_scope(
             location,
             names=prelude_builtin_names(require_std=require_std),

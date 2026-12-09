@@ -157,7 +157,7 @@ reader: dynamic = readFile;
 say(type(reader));
 reader("notes.txt");
 """,
-        host=Host(allow_files=False),
+        host=Host(require_std=False, allow_files=False),
     )
     assert result.exit_code == 1
     assert_no_python_leak(result)

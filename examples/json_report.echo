@@ -5,6 +5,13 @@
 //
 // args() / envOr pick the input. A second arg or ECHO_REPORT writes the summary.
 
+import args from "std/os";
+import envOr from "std/os";
+import parseJson from "std/json";
+import writeJson from "std/json";
+import readFile from "std/fs";
+import writeFile from "std/fs";
+
 flags: list = args();
 input_path: str = envOr("ECHO_INPUT", "examples/sample_jobs.json");
 if flags.length() > 0 {

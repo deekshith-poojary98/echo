@@ -113,6 +113,7 @@ SIDEBAR: list[tuple[str, list[tuple[str, str]]]] = [
             ("Modules (full)", "getting-started/modules"),
             ("Examples", "examples/hello-world"),
             ("Roadmap", "project/roadmap"),
+            ("Think-aloud (lessons 1–4)", "project/think-aloud-lessons-1-4"),
         ],
     ),
     (

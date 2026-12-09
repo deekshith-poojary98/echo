@@ -19,6 +19,10 @@ def write_modules(root: Path, files: dict[str, str]) -> Path:
 
 
 def run_entry(root: Path, entry: str = "app.echo", host: Host | None = None) -> ExecutionResult:
+    if host is None:
+        from helpers import full_prelude_host
+
+        host = full_prelude_host()
     path = (root / entry).resolve()
     stdout = StringIO()
     with redirect_stdout(stdout):

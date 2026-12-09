@@ -392,7 +392,8 @@ def builtin_names() -> frozenset[str]:
 
 
 # Names peeled into std/… modules (2.0.3–2.0.6, 2.1.0–2.1.1, 2.1.6).
-# Still in the default prelude; omitted when Host.require_std is True (2.0.7).
+# Omitted from the default prelude when Host.require_std is True (default since learnability N6).
+# Pass Host(require_std=False) / elang --full-prelude for the legacy dual-path prelude.
 PEELED_STD_BUILTIN_NAMES: frozenset[str] = frozenset(
     {
         "httpGet",
@@ -456,7 +457,7 @@ def core_builtin_names() -> frozenset[str]:
     return BUILTIN_NAMES - PEELED_STD_BUILTIN_NAMES
 
 
-def prelude_builtin_names(*, require_std: bool = False) -> frozenset[str]:
+def prelude_builtin_names(*, require_std: bool = True) -> frozenset[str]:
     return core_builtin_names() if require_std else BUILTIN_NAMES
 
 
@@ -614,7 +615,15 @@ def resolve_builtin_args(method: str, args: list, has_target: bool, location: So
             if name in keyword:
                 raise EchoTypeError(f"{method}() got multiple values for argument '{name}'", location, code="E2602")
             if name not in params:
-                raise EchoTypeError(f"{method}() got an unexpected keyword argument '{name}'", location, code="E2603")
+                from echo.core.suggest import did_you_mean
+
+                hint = did_you_mean(name, params)
+                raise EchoTypeError(
+                    f"{method}() got an unexpected keyword argument '{name}'",
+                    location,
+                    help_text=hint,
+                    code="E2603",
+                )
             keyword[name] = arg
         else:
             positional.append(arg)

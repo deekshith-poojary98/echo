@@ -564,7 +564,7 @@ say(run("echo", [arg]));
 def _assert_symlink_loop_is_echo_error(tmp_path, source: str) -> None:
     cycle = tmp_path / "cycle"
     cycle.symlink_to("cycle")
-    result = run_echo(source, host=Host(cwd=tmp_path))
+    result = run_echo(source, host=Host(require_std=False, cwd=tmp_path))
     assert result.exit_code == 1
     assert_no_python_leak(result)
     assert "cycle" in result.output
@@ -572,7 +572,7 @@ def _assert_symlink_loop_is_echo_error(tmp_path, source: str) -> None:
 
 def test_symlink_loop_file_exists_is_echo_error_not_python(tmp_path):
     _assert_symlink_loop_is_echo_error(tmp_path, 'say(fileExists("cycle"));\n')
-    result = run_echo('say(fileExists("cycle"));\n', host=Host(cwd=tmp_path))
+    result = run_echo('say(fileExists("cycle"));\n', host=Host(require_std=False, cwd=tmp_path))
     assert "invalid path" in result.output or "cannot resolve" in result.output
 
 
@@ -582,7 +582,7 @@ def test_symlink_loop_is_dir_is_echo_error_not_python(tmp_path):
 
 def test_symlink_loop_read_file_is_echo_error_not_python(tmp_path):
     _assert_symlink_loop_is_echo_error(tmp_path, 'say(readFile("cycle"));\n')
-    result = run_echo('say(readFile("cycle"));\n', host=Host(cwd=tmp_path))
+    result = run_echo('say(readFile("cycle"));\n', host=Host(require_std=False, cwd=tmp_path))
     assert "cannot resolve path" in result.output
 
 
@@ -599,7 +599,7 @@ def test_symlink_loop_remove_file_unlinks_the_cycle(tmp_path):
     # removeFile must unlink it without following (which would ELOOP).
     cycle = tmp_path / "cycle"
     cycle.symlink_to("cycle")
-    result = run_echo('removeFile("cycle");\nsay("ok");\n', host=Host(cwd=tmp_path))
+    result = run_echo('removeFile("cycle");\nsay("ok");\n', host=Host(require_std=False, cwd=tmp_path))
     assert result.exit_code == 0, result.output
     assert_no_python_leak(result)
     assert result.output.strip() == "ok"
@@ -618,14 +618,14 @@ def test_symlink_loop_mkdir_is_echo_error_not_python(tmp_path):
 def test_two_node_symlink_loop_is_echo_error_not_python(tmp_path):
     (tmp_path / "a").symlink_to("b")
     (tmp_path / "b").symlink_to("a")
-    result = run_echo('say(fileExists("a"));\n', host=Host(cwd=tmp_path))
+    result = run_echo('say(fileExists("a"));\n', host=Host(require_std=False, cwd=tmp_path))
     assert result.exit_code == 1
     assert_no_python_leak(result)
 
 
 def test_read_file_or_symlink_loop_returns_fallback(tmp_path):
     (tmp_path / "cycle").symlink_to("cycle")
-    result = run_echo('say(readFileOr("cycle", "ok"));\n', host=Host(cwd=tmp_path))
+    result = run_echo('say(readFileOr("cycle", "ok"));\n', host=Host(require_std=False, cwd=tmp_path))
     assert result.exit_code == 0, result.output
     assert_no_python_leak(result)
     assert result.output.strip() == "ok"
@@ -637,7 +637,7 @@ def test_cwd_symlink_loop_host_cwd_is_echo_error_not_python(tmp_path):
     # Host cwd itself was a symlink loop.
     cycle = tmp_path / "cycle"
     cycle.symlink_to("cycle")
-    result = run_echo("say(cwd());\n", host=Host(cwd=cycle))
+    result = run_echo("say(cwd());\n", host=Host(require_std=False, cwd=cycle))
     assert result.exit_code == 1
     assert_no_python_leak(result)
     assert "working directory" in result.output
@@ -647,7 +647,7 @@ def test_cwd_symlink_loop_host_cwd_is_echo_error_not_python(tmp_path):
 def test_run_symlink_loop_host_cwd_is_echo_error_not_python(tmp_path):
     cycle = tmp_path / "cycle"
     cycle.symlink_to("cycle")
-    result = run_echo('run("true", []);\nsay("reached");\n', host=Host(cwd=cycle))
+    result = run_echo('run("true", []);\nsay("reached");\n', host=Host(require_std=False, cwd=cycle))
     assert result.exit_code == 1
     assert_no_python_leak(result)
     assert "cannot run" in result.output or "working directory" in result.output
@@ -1275,7 +1275,9 @@ def _run_echo_utf8_stdout(source: str, *, host: Host | None = None) -> Execution
     from contextlib import redirect_stdout
 
     from echo.cli.main import run_source
+    from helpers import full_prelude_host
 
+    host = host if host is not None else full_prelude_host()
     buf = io.BytesIO()
     stream = io.TextIOWrapper(buf, encoding="utf-8", errors="strict", newline="")
     try:
@@ -1285,7 +1287,6 @@ def _run_echo_utf8_stdout(source: str, *, host: Host | None = None) -> Execution
     except UnicodeEncodeError as exc:
         raise AssertionError("UnicodeEncodeError leaked from run_source") from exc
     return ExecutionResult(exit_code, buf.getvalue().decode("utf-8"))
-
 
 def _create_non_utf8_named_file(directory, contents: bytes) -> None:
     """Create ``caf\\xe9.txt`` via raw bytes (Linux surrogateescape names).
@@ -1316,7 +1317,7 @@ def test_list_files_non_utf8_name_does_not_leak_python(tmp_path):
     _create_non_utf8_named_file(tmp_path, b"hi")
     (tmp_path / "ok.txt").write_text("ok", encoding="utf-8")
 
-    result = _run_echo_utf8_stdout('say(listFiles("."));\n', host=Host(cwd=tmp_path))
+    result = _run_echo_utf8_stdout('say(listFiles("."));\n', host=Host(require_std=False, cwd=tmp_path))
     assert result.exit_code == 0, result.output
     assert_no_python_leak(result)
     assert "ok.txt" in result.output
@@ -1343,7 +1344,7 @@ foreach n: str in names {
     }
 }
 """,
-        host=Host(cwd=tmp_path),
+        host=Host(require_std=False, cwd=tmp_path),
     )
     assert result.exit_code == 0, result.output
     assert_no_python_leak(result)
@@ -1363,7 +1364,7 @@ def test_read_file_fifo_is_echo_error_not_hang(tmp_path):
     import os
 
     os.mkfifo(tmp_path / "pipe")
-    result = _run_echo_limited('say(readFile("pipe"));\n', host=Host(cwd=tmp_path))
+    result = _run_echo_limited('say(readFile("pipe"));\n', host=Host(require_std=False, cwd=tmp_path))
     assert result.exit_code == 1
     assert_no_python_leak(result)
     assert "not a file" in result.output
@@ -1376,7 +1377,7 @@ def test_read_file_or_fifo_returns_fallback_not_hang(tmp_path):
     os.mkfifo(tmp_path / "pipe")
     result = _run_echo_limited(
         'say(readFileOr("pipe", "offline"));\n',
-        host=Host(cwd=tmp_path),
+        host=Host(require_std=False, cwd=tmp_path),
     )
     assert result.exit_code == 0, result.output
     assert_no_python_leak(result)
@@ -1389,7 +1390,7 @@ def test_copy_file_fifo_src_is_echo_error_not_hang(tmp_path):
     os.mkfifo(tmp_path / "pipe")
     result = _run_echo_limited(
         'copyFile("pipe", "out.bin");\n',
-        host=Host(cwd=tmp_path),
+        host=Host(require_std=False, cwd=tmp_path),
     )
     assert result.exit_code == 1
     assert_no_python_leak(result)
@@ -1401,7 +1402,7 @@ def test_write_file_fifo_is_echo_error_not_hang(tmp_path):
     import os
 
     os.mkfifo(tmp_path / "pipe")
-    result = _run_echo_limited('writeFile("pipe", "hello");\n', host=Host(cwd=tmp_path))
+    result = _run_echo_limited('writeFile("pipe", "hello");\n', host=Host(require_std=False, cwd=tmp_path))
     assert result.exit_code == 1
     assert_no_python_leak(result)
     assert "not a file" in result.output
@@ -1415,7 +1416,7 @@ def test_copy_file_fifo_dest_is_echo_error_not_hang(tmp_path):
     os.mkfifo(tmp_path / "pipe")
     result = _run_echo_limited(
         'copyFile("src.txt", "pipe");\n',
-        host=Host(cwd=tmp_path),
+        host=Host(require_std=False, cwd=tmp_path),
     )
     assert result.exit_code == 1
     assert_no_python_leak(result)
@@ -1428,7 +1429,7 @@ def test_read_file_dev_zero_is_echo_error_not_hang():
 
     if not os.path.exists("/dev/zero"):
         return
-    result = _run_echo_limited('say(readFile("/dev/zero"));\n', host=Host())
+    result = _run_echo_limited('say(readFile("/dev/zero"));\n', host=Host(require_std=False))
     assert result.exit_code == 1
     assert_no_python_leak(result)
     assert "not a file" in result.output
@@ -1441,7 +1442,7 @@ def test_write_file_non_utf8_contents_does_not_truncate_existing(tmp_path):
     keep.write_text("precious", encoding="utf-8")
     result = run_echo(
         'writeFile("keep.txt", env("ECHO_BAD_NAME"));\nsay("reached");\n',
-        host=Host(cwd=tmp_path, environ={"ECHO_BAD_NAME": "caf\udce9"}),
+        host=Host(require_std=False, cwd=tmp_path, environ={"ECHO_BAD_NAME": "caf\udce9"}),
     )
     assert result.exit_code == 1
     assert_no_python_leak(result)
@@ -1455,7 +1456,7 @@ def test_write_file_non_utf8_contents_does_not_create_empty_file(tmp_path):
     dest = tmp_path / "out.txt"
     result = run_echo(
         'writeFile("out.txt", env("ECHO_BAD_NAME"));\n',
-        host=Host(cwd=tmp_path, environ={"ECHO_BAD_NAME": "caf\udce9"}),
+        host=Host(require_std=False, cwd=tmp_path, environ={"ECHO_BAD_NAME": "caf\udce9"}),
     )
     assert result.exit_code == 1
     assert_no_python_leak(result)

@@ -22,7 +22,7 @@ def test_url_helpers_work_when_http_denied():
 say(urlEncode("a b"));
 say(httpOk(204));
 """,
-        host=Host(allow_http=False),
+        host=Host(require_std=False, allow_http=False),
     )
     assert result.exit_code == 0, result.output
     assert result.lines == ["a%20b", "true"]
@@ -32,7 +32,7 @@ say(httpOk(204));
 def test_http_get_denied_under_playground_flags():
     result = run_echo(
         'httpGet("https://example.com/");\n',
-        host=Host(allow_files=False, allow_run=False, allow_http=False, environ={}),
+        host=Host(require_std=False, allow_files=False, allow_run=False, allow_http=False, environ={}),
     )
     assert result.exit_code == 1
     assert_no_python_leak(result)

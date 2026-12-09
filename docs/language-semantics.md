@@ -627,7 +627,7 @@ v2.0.3 peels the HTTP family into `std/http` (prelude dual-path).
 v2.0.4 peels URL + Base64 into `std/url` and `std/base64` (prelude dual-path).
 v2.0.5 peels files / JSON / env into `std/fs`, `std/json`, and `std/os` (prelude dual-path).
 v2.0.6 peels regex + dates into `std/re` and `std/time` (prelude dual-path).
-v2.0.7 documents core vs peeled prelude and adds optional `--require-std` / `Host.require_std`.
+v2.0.7 documents core vs peeled prelude and `--require-std` / `Host.require_std`. The product default is now require-std (smaller prelude); `--full-prelude` restores dual-path.
 v2.0.8 adds multi-file / `std/…` examples and playground `std/…` import support.
 v2.0.9 closes the **2.0.x** series (path resolution + std modules, not a package manager).
 v2.1.0 adds `yamlParse` / `yamlWrite` (**E2855**) and `std/yaml` (PyYAML).

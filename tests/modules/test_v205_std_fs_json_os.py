@@ -54,7 +54,7 @@ def test_import_os_helpers(tmp_path: Path) -> None:
         },
     )
     assert_success(
-        run_entry(tmp_path, host=Host(environ={})),
+        run_entry(tmp_path, host=Host(require_std=False, environ={})),
         "fallback\nlist",
     )
 
@@ -72,7 +72,7 @@ def test_prelude_fs_json_os_still_work(tmp_path: Path) -> None:
             """,
         },
     )
-    assert_success(run_entry(tmp_path, host=Host(environ={})), "3\nx\ntrue")
+    assert_success(run_entry(tmp_path, host=Host(require_std=False, environ={})), "3\nx\ntrue")
 
 
 def test_std_fs_respects_allow_files(tmp_path: Path) -> None:
@@ -85,4 +85,4 @@ def test_std_fs_respects_allow_files(tmp_path: Path) -> None:
             """,
         },
     )
-    assert_echo_error(run_entry(tmp_path, host=Host(allow_files=False)), "E2801")
+    assert_echo_error(run_entry(tmp_path, host=Host(require_std=False, allow_files=False)), "E2801")

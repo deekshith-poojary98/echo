@@ -1151,7 +1151,7 @@ Shape: nested/relative paths first; then a fixed `std/…` search path; peel pre
 
 ### 2.0.7 — prelude policy
 
-**Done.** Core prelude (language / always-on helpers) vs peeled `std/…` families is documented. Optional `Host.require_std` and CLI `--require-std` hide peeled names from the prelude; default keeps today’s dual-path. `std/…` modules themselves still see the full builtin set.
+**Done.** Core prelude (language / always-on helpers) vs peeled `std/…` families is documented. `Host.require_std` defaults to **true** (CLI too); `--full-prelude` restores dual-path. `--require-std` remains accepted as the default. `std/…` modules themselves still see the full builtin set.
 
 ### 2.0.8 — docs / examples / playground
 

@@ -5,7 +5,7 @@ from helpers import assert_no_python_leak, run_echo
 def test_read_file_or_missing_returns_fallback(tmp_path):
     result = run_echo(
         'say(readFileOr("nope.txt", "missing"));\n',
-        host=Host(cwd=tmp_path),
+        host=Host(require_std=False, cwd=tmp_path),
     )
     assert result.exit_code == 0, result.output
     assert result.output.strip() == "missing"
@@ -15,7 +15,7 @@ def test_read_file_or_existing_returns_contents(tmp_path):
     (tmp_path / "notes.txt").write_text("hello", encoding="utf-8")
     result = run_echo(
         'say(readFileOr("notes.txt", "missing"));\nsay("notes.txt".readFileOr("missing"));\n',
-        host=Host(cwd=tmp_path),
+        host=Host(require_std=False, cwd=tmp_path),
     )
     assert result.exit_code == 0, result.output
     assert result.lines == ["hello", "hello"]
@@ -25,7 +25,7 @@ def test_read_file_or_directory_returns_fallback(tmp_path):
     (tmp_path / "folder").mkdir()
     result = run_echo(
         'say(readFileOr("folder", "not-a-file"));\n',
-        host=Host(cwd=tmp_path),
+        host=Host(require_std=False, cwd=tmp_path),
     )
     assert result.exit_code == 0, result.output
     assert result.output.strip() == "not-a-file"
@@ -35,7 +35,7 @@ def test_read_file_or_invalid_utf8_returns_fallback(tmp_path):
     (tmp_path / "bad.txt").write_bytes(b"\xff\xfe")
     result = run_echo(
         'say(readFileOr("bad.txt", "binary"));\n',
-        host=Host(cwd=tmp_path),
+        host=Host(require_std=False, cwd=tmp_path),
     )
     assert result.exit_code == 0, result.output
     assert result.output.strip() == "binary"
@@ -44,7 +44,7 @@ def test_read_file_or_invalid_utf8_returns_fallback(tmp_path):
 def test_read_file_or_denied_host_aborts():
     result = run_echo(
         'say(readFileOr("notes.txt", "fallback"));\n',
-        host=Host(allow_files=False),
+        host=Host(require_std=False, allow_files=False),
     )
     assert result.exit_code == 1
     assert_no_python_leak(result)
@@ -59,7 +59,7 @@ def test_read_file_or_non_string_path_is_type_error():
 
 
 def test_read_file_still_aborts_on_missing(tmp_path):
-    result = run_echo('say(readFile("nope.txt"));\n', host=Host(cwd=tmp_path))
+    result = run_echo('say(readFile("nope.txt"));\n', host=Host(require_std=False, cwd=tmp_path))
     assert result.exit_code == 1
     assert_no_python_leak(result)
     assert "file not found" in result.output

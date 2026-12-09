@@ -108,14 +108,14 @@ say(resp["body"]);
 
 
 def test_http_denied_on_restricted_host():
-    result = run_echo('httpGet("https://example.com/");\n', host=Host(allow_http=False))
+    result = run_echo('httpGet("https://example.com/");\n', host=Host(require_std=False, allow_http=False))
     assert result.exit_code == 1
     assert_no_python_leak(result)
     assert "E2801" in result.output
 
 
 def test_http_post_denied_on_restricted_host():
-    result = run_echo('httpPost("https://example.com/", "x");\n', host=Host(allow_http=False))
+    result = run_echo('httpPost("https://example.com/", "x");\n', host=Host(require_std=False, allow_http=False))
     assert result.exit_code == 1
     assert_no_python_leak(result)
     assert "E2801" in result.output

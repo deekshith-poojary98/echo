@@ -97,10 +97,28 @@ def test_unknown_method_suggests_close_match():
     assert "Did you mean 'push'?" in result.output
 
 
+def test_unexpected_kwarg_suggests_close_match():
+    result = run_echo(
+        'fn greet(name: str) -> void { say(name); }\ngreet(naem: "Echo");\n'
+    )
+    assert result.exit_code == 1
+    assert_no_python_leak(result)
+    assert "unexpected keyword argument 'naem'" in result.output
+    assert "Did you mean 'name'?" in result.output
+
+
+def test_builtin_unexpected_kwarg_suggests_close_match():
+    result = run_echo('say(split(vaalue: "a,b", separator: ","));\n')
+    assert result.exit_code == 1
+    assert_no_python_leak(result)
+    assert "unexpected keyword argument 'vaalue'" in result.output
+    assert "Did you mean 'value'?" in result.output
+
+
 def test_repl_auto_prints_bare_expression_and_optional_semicolon():
-    interpreter = Interpreter(host=Host())
+    interpreter = Interpreter(host=Host(require_std=False))
     env = Environment()
-    scope = SemanticAnalyzer.prelude_scope(SourceLocation(1, 1, "<repl>"), Host())
+    scope = SemanticAnalyzer.prelude_scope(SourceLocation(1, 1, "<repl>"), Host(require_std=False))
     loader = ModuleLoader()
     stdout = StringIO()
     with redirect_stdout(stdout):

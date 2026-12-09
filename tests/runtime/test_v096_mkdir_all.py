@@ -8,7 +8,7 @@ def test_mkdir_all_creates_parents(tmp_path):
 mkdirAll("a/b/c");
 say(isDir("a/b/c"));
 """,
-        host=Host(cwd=tmp_path),
+        host=Host(require_std=False, cwd=tmp_path),
     )
     assert result.exit_code == 0
     assert result.output.strip() == "true"
@@ -17,26 +17,26 @@ say(isDir("a/b/c"));
 
 def test_mkdir_all_existing_directory_is_ok(tmp_path):
     (tmp_path / "out").mkdir()
-    result = run_echo('mkdirAll("out");\nsay(isDir("out"));\n', host=Host(cwd=tmp_path))
+    result = run_echo('mkdirAll("out");\nsay(isDir("out"));\n', host=Host(require_std=False, cwd=tmp_path))
     assert result.exit_code == 0
     assert result.output.strip() == "true"
 
 
 def test_mkdir_all_file_in_the_way_aborts(tmp_path):
     (tmp_path / "notes.txt").write_text("x", encoding="utf-8")
-    result = run_echo('mkdirAll("notes.txt");\n', host=Host(cwd=tmp_path))
+    result = run_echo('mkdirAll("notes.txt");\n', host=Host(require_std=False, cwd=tmp_path))
     assert result.exit_code == 1
     assert "file in the way" in result.output
 
 
 def test_mkdir_all_method_form(tmp_path):
-    result = run_echo('"deep/nested".mkdirAll();\nsay(isDir("deep/nested"));\n', host=Host(cwd=tmp_path))
+    result = run_echo('"deep/nested".mkdirAll();\nsay(isDir("deep/nested"));\n', host=Host(require_std=False, cwd=tmp_path))
     assert result.exit_code == 0
     assert result.output.strip() == "true"
 
 
 def test_mkdir_all_denied_on_restricted_host():
-    result = run_echo('mkdirAll("out");\n', host=Host(allow_files=False))
+    result = run_echo('mkdirAll("out");\n', host=Host(require_std=False, allow_files=False))
     assert result.exit_code == 1
     assert "not available" in result.output
 
@@ -50,7 +50,7 @@ def test_remove_tree_deletes_directory_tree(tmp_path):
 removeTree("a");
 say(isDir("a"));
 """,
-        host=Host(cwd=tmp_path),
+        host=Host(require_std=False, cwd=tmp_path),
     )
     assert result.exit_code == 0
     assert result.output.strip() == "false"
@@ -64,21 +64,21 @@ def test_remove_tree_deletes_file(tmp_path):
 removeTree("notes.txt");
 say(fileExists("notes.txt"));
 """,
-        host=Host(cwd=tmp_path),
+        host=Host(require_std=False, cwd=tmp_path),
     )
     assert result.exit_code == 0
     assert result.output.strip() == "false"
 
 
 def test_remove_tree_missing_aborts(tmp_path):
-    result = run_echo('removeTree("missing");\n', host=Host(cwd=tmp_path))
+    result = run_echo('removeTree("missing");\n', host=Host(require_std=False, cwd=tmp_path))
     assert result.exit_code == 1
     assert "not found" in result.output
 
 
 def test_remove_tree_denied_on_restricted_host(tmp_path):
     (tmp_path / "out").mkdir()
-    result = run_echo('removeTree("out");\n', host=Host(allow_files=False, cwd=tmp_path))
+    result = run_echo('removeTree("out");\n', host=Host(require_std=False, allow_files=False, cwd=tmp_path))
     assert result.exit_code == 1
     assert "not available" in result.output
 
@@ -94,7 +94,7 @@ def test_remove_tree_unlinks_symlink_not_target_tree(tmp_path):
 removeTree("aliasdir");
 say(isDir("keepdir"));
 """,
-        host=Host(cwd=tmp_path),
+        host=Host(require_std=False, cwd=tmp_path),
     )
     assert result.exit_code == 0, result.output
     assert result.output.strip() == "true"
@@ -114,7 +114,7 @@ def test_remove_tree_unlinks_symlink_to_file(tmp_path):
 removeTree("alias.txt");
 say(fileExists("notes.txt"));
 """,
-        host=Host(cwd=tmp_path),
+        host=Host(require_std=False, cwd=tmp_path),
     )
     assert result.exit_code == 0, result.output
     assert result.output.strip() == "true"
@@ -153,7 +153,7 @@ def test_remove_tree_dotdot_from_filesystem_root_is_echo_error_not_wipe(monkeypa
         raise AssertionError(f"shutil.rmtree must not be called on {path}")
 
     monkeypatch.setattr("echo.runtime.host.shutil.rmtree", fake_rmtree)
-    result = run_echo('removeTree("..");\nsay("reached");\n', host=Host(cwd=Path("/")))
+    result = run_echo('removeTree("..");\nsay("reached");\n', host=Host(require_std=False, cwd=Path("/")))
     assert result.exit_code == 1
     assert_no_python_leak(result)
     assert "filesystem root" in result.output
@@ -173,7 +173,7 @@ def test_remove_tree_symlink_to_root_unlinks_link_not_root(tmp_path, monkeypatch
         raise AssertionError(f"shutil.rmtree must not be called on {path}")
 
     monkeypatch.setattr("echo.runtime.host.shutil.rmtree", fake_rmtree)
-    result = run_echo('removeTree("root");\nsay("ok");\n', host=Host(cwd=tmp_path))
+    result = run_echo('removeTree("root");\nsay("ok");\n', host=Host(require_std=False, cwd=tmp_path))
     assert result.exit_code == 0, result.output
     assert_no_python_leak(result)
     assert result.output.strip() == "ok"
@@ -189,7 +189,7 @@ def test_remove_tree_empty_path_does_not_delete_cwd(tmp_path):
     nested = tmp_path / "sub"
     nested.mkdir()
     (nested / "x.txt").write_text("x", encoding="utf-8")
-    result = run_echo('removeTree("");\nsay("reached");\n', host=Host(cwd=tmp_path))
+    result = run_echo('removeTree("");\nsay("reached");\n', host=Host(require_std=False, cwd=tmp_path))
     assert result.exit_code == 1
     assert_no_python_leak(result)
     assert "must not be empty" in result.output
@@ -198,7 +198,7 @@ def test_remove_tree_empty_path_does_not_delete_cwd(tmp_path):
     assert keep.read_text(encoding="utf-8") == "precious"
     assert (nested / "x.txt").read_text(encoding="utf-8") == "x"
 
-    result = run_echo('"".removeTree();\nsay("reached");\n', host=Host(cwd=tmp_path))
+    result = run_echo('"".removeTree();\nsay("reached");\n', host=Host(require_std=False, cwd=tmp_path))
     assert result.exit_code == 1
     assert_no_python_leak(result)
     assert "must not be empty" in result.output
@@ -215,7 +215,7 @@ def test_remove_tree_dotdot_deletes_parent_without_false_error(tmp_path):
     (work / "keep.txt").write_text("keep", encoding="utf-8")
     sibling = victim / "sibling.txt"
     sibling.write_text("sibling", encoding="utf-8")
-    result = run_echo('removeTree("..");\nsay("done");\n', host=Host(cwd=work))
+    result = run_echo('removeTree("..");\nsay("done");\n', host=Host(require_std=False, cwd=work))
     assert result.exit_code == 0, result.output
     assert result.output.strip() == "done"
     assert not victim.exists()
@@ -227,7 +227,7 @@ def test_remove_tree_path_with_trailing_dotdot_is_normalized(tmp_path):
     scratch = victim / "scratch"
     scratch.mkdir(parents=True)
     (victim / "keep.txt").write_text("keep", encoding="utf-8")
-    result = run_echo('removeTree("scratch/..");\nsay("done");\n', host=Host(cwd=victim))
+    result = run_echo('removeTree("scratch/..");\nsay("done");\n', host=Host(require_std=False, cwd=victim))
     assert result.exit_code == 0, result.output
     assert result.output.strip() == "done"
     assert not victim.exists()
@@ -237,7 +237,7 @@ def test_remove_tree_path_with_trailing_dotdot_is_normalized(tmp_path):
 def test_resolve_path_without_follow_normalizes_dotdot(tmp_path):
     work = tmp_path / "work"
     work.mkdir()
-    host = Host(cwd=work)
+    host = Host(require_std=False, cwd=work)
     assert host.resolve_path("..", follow_symlinks=False) == tmp_path.resolve()
     assert host.resolve_path(".", follow_symlinks=False) == work.resolve()
     alias = work / "alias"

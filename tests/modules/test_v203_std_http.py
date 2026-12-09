@@ -114,5 +114,5 @@ def test_std_http_respects_allow_http(tmp_path: Path) -> None:
             """,
         },
     )
-    result = run_entry(tmp_path, host=Host(allow_http=False))
+    result = run_entry(tmp_path, host=Host(require_std=False, allow_http=False))
     assert_echo_error(result, "E2801")

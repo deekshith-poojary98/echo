@@ -38,6 +38,26 @@ from echo.semantics.analyzer import SemanticAnalyzer
 from echo.semantics.modules import ModuleSymbols
 from echo.semantics.scope import Scope
 
+
+def _add_prelude_policy_args(parser: argparse.ArgumentParser) -> None:
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument(
+        "--require-std",
+        action="store_true",
+        help="Hide peeled stdlib names from the prelude (default)",
+    )
+    group.add_argument(
+        "--full-prelude",
+        action="store_true",
+        help="Include peeled stdlib names in the prelude (legacy dual-path)",
+    )
+
+
+def _require_std_from_args(args: argparse.Namespace) -> bool:
+    if getattr(args, "full_prelude", False):
+        return False
+    return True
+
 try:
     from rich.console import Console
     from rich.panel import Panel
@@ -250,11 +270,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("source", nargs="?", help="Path to .echo source file")
     parser.add_argument("--plain", action="store_true", help="Disable Rich styling and use plain text output")
-    parser.add_argument(
-        "--require-std",
-        action="store_true",
-        help="Hide peeled stdlib names from the prelude; import them from std/… instead",
-    )
+    _add_prelude_policy_args(parser)
     parser.add_argument(
         "-V",
         "--version",
@@ -273,7 +289,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.version:
         print(f"Echo {__version__}")
         return 0
-    host = Host(args=list(program_args), require_std=bool(args.require_std))
+    host = Host(args=list(program_args), require_std=_require_std_from_args(args))
     if not args.source:
         return run_repl(plain=args.plain, host=host)
     return run_file(args.source, plain=args.plain, host=host)
@@ -463,16 +479,12 @@ def _main_check(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="echo check", description="Analyze Echo source files without running them")
     parser.add_argument("paths", nargs="*", help="Files or directories of .echo sources")
     parser.add_argument("--plain", action="store_true", help="Disable Rich styling and use plain text output")
-    parser.add_argument(
-        "--require-std",
-        action="store_true",
-        help="Hide peeled stdlib names from the prelude; import them from std/… instead",
-    )
+    _add_prelude_policy_args(parser)
     args = parser.parse_args(argv)
     if not args.paths:
         parser.print_help()
         return 2
-    host = Host(require_std=bool(args.require_std))
+    host = Host(require_std=_require_std_from_args(args))
     status = 0
     for raw_path in args.paths:
         collected = _collect_echo_files(raw_path, args.plain)
@@ -495,15 +507,11 @@ def _main_builtins(argv: list[str]) -> int:
         action="store_true",
         help="Print only the number of builtins",
     )
-    parser.add_argument(
-        "--require-std",
-        action="store_true",
-        help="List only core prelude names (exclude peeled std/… families)",
-    )
+    _add_prelude_policy_args(parser)
     args = parser.parse_args(argv)
     from echo.runtime.builtins import prelude_builtin_names
 
-    names = sorted(prelude_builtin_names(require_std=bool(args.require_std)))
+    names = sorted(prelude_builtin_names(require_std=_require_std_from_args(args)))
     if args.count:
         print(len(names))
         return 0
@@ -561,15 +569,11 @@ def _main_lsp(argv: list[str]) -> int:
         prog="echo lsp",
         description="Thin Echo language server over stdio (diagnostics + builtin hover)",
     )
-    parser.add_argument(
-        "--require-std",
-        action="store_true",
-        help="Hide peeled stdlib names from the prelude; import them from std/… instead",
-    )
+    _add_prelude_policy_args(parser)
     args = parser.parse_args(argv)
     from echo.lsp.server import run_stdio
 
-    return run_stdio(host=Host(require_std=bool(args.require_std)))
+    return run_stdio(host=Host(require_std=_require_std_from_args(args)))
 
 
 def _main_ide(argv: list[str]) -> int:

@@ -143,7 +143,14 @@ say("Hello, \${name}!");
   {
     id: 'urls',
     label: 'URL & Base64',
-    source: `payload: str = "echo lang";
+    source: `import base64Encode from "std/base64";
+import base64Decode from "std/base64";
+import urlQuery from "std/url";
+import urlJoin from "std/url";
+import httpOk from "std/http";
+import httpRedirect from "std/http";
+
+payload: str = "echo lang";
 encoded: str = base64Encode(payload);
 say("base64:", encoded);
 say("roundtrip:", base64Decode(encoded));
