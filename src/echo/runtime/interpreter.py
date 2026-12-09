@@ -1184,11 +1184,11 @@ class Interpreter:
             return as_float(target if target is not None else _first(args, method, location), location)
         if method == "asIntOr":
             value = target if target is not None else _nth(args, 0, method, location)
-            fallback = args[0] if target is not None else _nth(args, 1, method, location)
+            fallback = _nth(args, 0 if target is not None else 1, method, location)
             return as_int_or(value, fallback, location)
         if method == "asFloatOr":
             value = target if target is not None else _nth(args, 0, method, location)
-            fallback = args[0] if target is not None else _nth(args, 1, method, location)
+            fallback = _nth(args, 0 if target is not None else 1, method, location)
             return as_float_or(value, fallback, location)
         if method == "asBool":
             return as_bool(target if target is not None else _first(args, method, location))
@@ -1198,7 +1198,7 @@ class Interpreter:
             return echo_type_name(target if target is not None else _first(args, method, location))
         if method == "default":
             value = target if target is not None else _nth(args, 0, method, location)
-            fallback = args[0] if target is not None else _nth(args, 1, method, location)
+            fallback = _nth(args, 0 if target is not None else 1, method, location)
             return value if is_truthy(value) else fallback
         if method == "trim":
             return require_string(target if target is not None else _first(args, method, location), method, location).strip()
@@ -1229,11 +1229,11 @@ class Interpreter:
             return do_clone(target if target is not None else _first(args, method, location), location)
         if method == "countOf":
             collection = require_list(target if target is not None else _nth(args, 0, method, location), method, location)
-            value = args[0] if target is not None else _nth(args, 1, method, location)
+            value = _nth(args, 0 if target is not None else 1, method, location)
             return count_of(collection, value, echo_equal)
         if method == "find":
             collection = require_list(target if target is not None else _nth(args, 0, method, location), method, location)
-            value = args[0] if target is not None else _nth(args, 1, method, location)
+            value = _nth(args, 0 if target is not None else 1, method, location)
             return find(collection, value, echo_equal)
         if method == "push":
             return push(require_list(target, method, location), _first(args, method, location))
@@ -1260,25 +1260,25 @@ class Interpreter:
             return ensure(require_hash(target, method, location), _nth(args, 0, method, location), _nth(args, 1, method, location), location)
         if method == "split":
             value = target if target is not None else _nth(args, 0, method, location)
-            separator = args[0] if target is not None else _nth(args, 1, method, location)
+            separator = _nth(args, 0 if target is not None else 1, method, location)
             return do_split(value, separator, location)
         if method == "replace":
             value = target if target is not None else _nth(args, 0, method, location)
-            old = args[0] if target is not None else _nth(args, 1, method, location)
-            new = args[1] if target is not None else _nth(args, 2, method, location)
+            old = _nth(args, 0 if target is not None else 1, method, location)
+            new = _nth(args, 1 if target is not None else 2, method, location)
             return do_replace(value, old, new, location)
         if method == "contains":
             value = target if target is not None else _nth(args, 0, method, location)
-            part = args[0] if target is not None else _nth(args, 1, method, location)
+            part = _nth(args, 0 if target is not None else 1, method, location)
             return do_contains(value, part, location)
         if method == "has":
             value = target if target is not None else _nth(args, 0, method, location)
-            key = args[0] if target is not None else _nth(args, 1, method, location)
+            key = _nth(args, 0 if target is not None else 1, method, location)
             return do_has(value, key, location)
         if method == "slice":
             value = target if target is not None else _nth(args, 0, method, location)
-            start = args[0] if target is not None else _nth(args, 1, method, location)
-            end = args[1] if target is not None else _nth(args, 2, method, location)
+            start = _nth(args, 0 if target is not None else 1, method, location)
+            end = _nth(args, 1 if target is not None else 2, method, location)
             return do_slice(value, start, end, location)
         if method == "args":
             if target is not None:
@@ -1288,23 +1288,23 @@ class Interpreter:
             return do_env(target if target is not None else _first(args, method, location), self.host, location)
         if method == "envOr":
             name = target if target is not None else _nth(args, 0, method, location)
-            fallback = args[0] if target is not None else _nth(args, 1, method, location)
+            fallback = _nth(args, 0 if target is not None else 1, method, location)
             return do_env_or(name, fallback, self.host, location)
         if method == "readFile":
             return do_read_file(target if target is not None else _first(args, method, location), self.host, location)
         if method == "readFileOr":
             path = target if target is not None else _nth(args, 0, method, location)
-            fallback = args[0] if target is not None else _nth(args, 1, method, location)
+            fallback = _nth(args, 0 if target is not None else 1, method, location)
             return do_read_file_or(path, fallback, self.host, location)
         if method == "writeFile":
             path = target if target is not None else _nth(args, 0, method, location)
-            contents = args[0] if target is not None else _nth(args, 1, method, location)
+            contents = _nth(args, 0 if target is not None else 1, method, location)
             return do_write_file(path, contents, self.host, location)
         if method == "parseJson":
             return do_parse_json(target if target is not None else _first(args, method, location), location)
         if method == "parseJsonOr":
             text = target if target is not None else _nth(args, 0, method, location)
-            fallback = args[0] if target is not None else _nth(args, 1, method, location)
+            fallback = _nth(args, 0 if target is not None else 1, method, location)
             return do_parse_json_or(text, fallback, location)
         if method == "writeJson":
             return do_write_json(target if target is not None else _first(args, method, location), location)
@@ -1312,73 +1312,73 @@ class Interpreter:
             return do_yaml_parse(target if target is not None else _first(args, method, location), location)
         if method == "yamlParseOr":
             text = target if target is not None else _nth(args, 0, method, location)
-            fallback = args[0] if target is not None else _nth(args, 1, method, location)
+            fallback = _nth(args, 0 if target is not None else 1, method, location)
             return do_yaml_parse_or(text, fallback, location)
         if method == "yamlWrite":
             return do_yaml_write(target if target is not None else _first(args, method, location), location)
         if method == "join":
             value = target if target is not None else _nth(args, 0, method, location)
-            separator = args[0] if target is not None else _nth(args, 1, method, location)
+            separator = _nth(args, 0 if target is not None else 1, method, location)
             return do_join(value, separator, location)
         if method == "startsWith":
             value = target if target is not None else _nth(args, 0, method, location)
-            prefix = args[0] if target is not None else _nth(args, 1, method, location)
+            prefix = _nth(args, 0 if target is not None else 1, method, location)
             return do_starts_with(value, prefix, location)
         if method == "endsWith":
             value = target if target is not None else _nth(args, 0, method, location)
-            suffix = args[0] if target is not None else _nth(args, 1, method, location)
+            suffix = _nth(args, 0 if target is not None else 1, method, location)
             return do_ends_with(value, suffix, location)
         if method == "indexOf":
             value = target if target is not None else _nth(args, 0, method, location)
-            part = args[0] if target is not None else _nth(args, 1, method, location)
+            part = _nth(args, 0 if target is not None else 1, method, location)
             return do_index_of(value, part, location)
         if method == "lastIndexOf":
             value = target if target is not None else _nth(args, 0, method, location)
-            part = args[0] if target is not None else _nth(args, 1, method, location)
+            part = _nth(args, 0 if target is not None else 1, method, location)
             return do_last_index_of(value, part, location)
         if method == "repeat":
             value = target if target is not None else _nth(args, 0, method, location)
-            count = args[0] if target is not None else _nth(args, 1, method, location)
+            count = _nth(args, 0 if target is not None else 1, method, location)
             return do_repeat(value, count, location)
         if method == "padStart":
             value = target if target is not None else _nth(args, 0, method, location)
-            width = args[0] if target is not None else _nth(args, 1, method, location)
-            fill = args[1] if target is not None else _nth(args, 2, method, location)
+            width = _nth(args, 0 if target is not None else 1, method, location)
+            fill = _nth(args, 1 if target is not None else 2, method, location)
             return do_pad_start(value, width, fill, location)
         if method == "padEnd":
             value = target if target is not None else _nth(args, 0, method, location)
-            width = args[0] if target is not None else _nth(args, 1, method, location)
-            fill = args[1] if target is not None else _nth(args, 2, method, location)
+            width = _nth(args, 0 if target is not None else 1, method, location)
+            fill = _nth(args, 1 if target is not None else 2, method, location)
             return do_pad_end(value, width, fill, location)
         if method == "replaceFirst":
             value = target if target is not None else _nth(args, 0, method, location)
-            old = args[0] if target is not None else _nth(args, 1, method, location)
-            new = args[1] if target is not None else _nth(args, 2, method, location)
+            old = _nth(args, 0 if target is not None else 1, method, location)
+            new = _nth(args, 1 if target is not None else 2, method, location)
             return do_replace_first(value, old, new, location)
         if method == "regexMatch":
             text = target if target is not None else _nth(args, 0, method, location)
-            pattern = args[0] if target is not None else _nth(args, 1, method, location)
+            pattern = _nth(args, 0 if target is not None else 1, method, location)
             return do_regex_match(text, pattern, location)
         if method == "regexFind":
             text = target if target is not None else _nth(args, 0, method, location)
-            pattern = args[0] if target is not None else _nth(args, 1, method, location)
+            pattern = _nth(args, 0 if target is not None else 1, method, location)
             return do_regex_find(text, pattern, location)
         if method == "regexReplace":
             text = target if target is not None else _nth(args, 0, method, location)
-            pattern = args[0] if target is not None else _nth(args, 1, method, location)
-            replacement = args[1] if target is not None else _nth(args, 2, method, location)
+            pattern = _nth(args, 0 if target is not None else 1, method, location)
+            replacement = _nth(args, 1 if target is not None else 2, method, location)
             return do_regex_replace(text, pattern, replacement, location)
         if method == "regexSplit":
             text = target if target is not None else _nth(args, 0, method, location)
-            pattern = args[0] if target is not None else _nth(args, 1, method, location)
+            pattern = _nth(args, 0 if target is not None else 1, method, location)
             return do_regex_split(text, pattern, location)
         if method == "formatTime":
             secs = target if target is not None else _nth(args, 0, method, location)
-            pattern = args[0] if target is not None else _nth(args, 1, method, location)
+            pattern = _nth(args, 0 if target is not None else 1, method, location)
             return do_format_time(secs, pattern, location)
         if method == "parseTime":
             text = target if target is not None else _nth(args, 0, method, location)
-            pattern = args[0] if target is not None else _nth(args, 1, method, location)
+            pattern = _nth(args, 0 if target is not None else 1, method, location)
             return do_parse_time(text, pattern, location)
         if method == "days":
             return do_days(target if target is not None else _first(args, method, location), location)
@@ -1402,7 +1402,7 @@ class Interpreter:
             return do_http_get(url, self.host, location, headers=headers)
         if method == "httpPost":
             url = target if target is not None else _nth(args, 0, method, location)
-            body = args[0] if target is not None else _nth(args, 1, method, location)
+            body = _nth(args, 0 if target is not None else 1, method, location)
             headers = None
             if target is not None:
                 if len(args) > 2:
@@ -1433,7 +1433,7 @@ class Interpreter:
             return do_http_get_or(url, fallback, self.host, location, headers=headers)
         if method == "httpPostOr":
             url = target if target is not None else _nth(args, 0, method, location)
-            body = args[0] if target is not None else _nth(args, 1, method, location)
+            body = _nth(args, 0 if target is not None else 1, method, location)
             headers = None
             if target is not None:
                 fallback = _nth(args, 1, method, location)
@@ -1458,7 +1458,7 @@ class Interpreter:
             return do_url_decode(target if target is not None else _first(args, method, location), location)
         if method == "urlJoin":
             base = target if target is not None else _nth(args, 0, method, location)
-            path = args[0] if target is not None else _nth(args, 1, method, location)
+            path = _nth(args, 0 if target is not None else 1, method, location)
             return do_url_join(base, path, location)
         if method == "urlQuery":
             return do_url_query(target if target is not None else _first(args, method, location), location)
@@ -1491,11 +1491,11 @@ class Interpreter:
             return do_abs(target if target is not None else _first(args, method, location), location)
         if method == "min":
             left = target if target is not None else _nth(args, 0, method, location)
-            right = args[0] if target is not None else _nth(args, 1, method, location)
+            right = _nth(args, 0 if target is not None else 1, method, location)
             return do_min(left, right, location)
         if method == "max":
             left = target if target is not None else _nth(args, 0, method, location)
-            right = args[0] if target is not None else _nth(args, 1, method, location)
+            right = _nth(args, 0 if target is not None else 1, method, location)
             return do_max(left, right, location)
         if method == "floor":
             return do_floor(target if target is not None else _first(args, method, location), location)
@@ -1503,21 +1503,21 @@ class Interpreter:
             return do_ceil(target if target is not None else _first(args, method, location), location)
         if method == "assert":
             cond = target if target is not None else _nth(args, 0, method, location)
-            message = args[0] if target is not None else _nth(args, 1, method, location)
+            message = _nth(args, 0 if target is not None else 1, method, location)
             return do_assert(cond, message, location)
         if method == "expect":
             cond = target if target is not None else _nth(args, 0, method, location)
-            message = args[0] if target is not None else _nth(args, 1, method, location)
+            message = _nth(args, 0 if target is not None else 1, method, location)
             return do_expect(cond, message, location, self.test_session)
         if method == "expectEq":
             left = target if target is not None else _nth(args, 0, method, location)
-            right = args[0] if target is not None else _nth(args, 1, method, location)
-            message = args[1] if target is not None else _nth(args, 2, method, location)
+            right = _nth(args, 0 if target is not None else 1, method, location)
+            message = _nth(args, 1 if target is not None else 2, method, location)
             return do_expect_eq(left, right, message, location, self.test_session)
         if method == "expectNeq":
             left = target if target is not None else _nth(args, 0, method, location)
-            right = args[0] if target is not None else _nth(args, 1, method, location)
-            message = args[1] if target is not None else _nth(args, 2, method, location)
+            right = _nth(args, 0 if target is not None else 1, method, location)
+            message = _nth(args, 1 if target is not None else 2, method, location)
             return do_expect_neq(left, right, message, location, self.test_session)
         if method == "fail":
             return do_fail(target if target is not None else _first(args, method, location), location)
@@ -1564,7 +1564,7 @@ class Interpreter:
             return self._findIndex(items, callback, location)
         if method == "zip":
             left = target if target is not None else _nth(args, 0, method, location)
-            right = args[0] if target is not None else _nth(args, 1, method, location)
+            right = _nth(args, 0 if target is not None else 1, method, location)
             return do_zip(left, right, location)
         if method == "unique":
             return do_unique(target if target is not None else _first(args, method, location), location)
@@ -1576,26 +1576,26 @@ class Interpreter:
             return self._partition(items, callback, location)
         if method == "chunk":
             items = target if target is not None else _nth(args, 0, method, location)
-            size = args[0] if target is not None else _nth(args, 1, method, location)
+            size = _nth(args, 0 if target is not None else 1, method, location)
             return do_chunk(items, size, location)
         if method == "rangeList":
             start = target if target is not None else _nth(args, 0, method, location)
-            end = args[0] if target is not None else _nth(args, 1, method, location)
+            end = _nth(args, 0 if target is not None else 1, method, location)
             return do_range_list(start, end, location, inclusive=False, method=method)
         if method == "rangeListInclusive":
             start = target if target is not None else _nth(args, 0, method, location)
-            end = args[0] if target is not None else _nth(args, 1, method, location)
+            end = _nth(args, 0 if target is not None else 1, method, location)
             return do_range_list(start, end, location, inclusive=True, method=method)
         if method == "copyFile":
             src = target if target is not None else _nth(args, 0, method, location)
-            dest = args[0] if target is not None else _nth(args, 1, method, location)
+            dest = _nth(args, 0 if target is not None else 1, method, location)
             return do_copy_file(src, dest, self.host, location)
         if method == "pathJoin":
             parts = ([target] if target is not None else []) + list(args)
             return do_path_join(parts, location)
         if method == "run":
             command = target if target is not None else _nth(args, 0, method, location)
-            argv = args[0] if target is not None else _nth(args, 1, method, location)
+            argv = _nth(args, 0 if target is not None else 1, method, location)
             return do_run(command, argv, self.host, location)
         if method == "now":
             if target is not None:
@@ -1607,7 +1607,7 @@ class Interpreter:
             return do_random(args, location)
         if method == "randomInt":
             low = target if target is not None else _nth(args, 0, method, location)
-            high = args[0] if target is not None else _nth(args, 1, method, location)
+            high = _nth(args, 0 if target is not None else 1, method, location)
             return do_random_int(low, high, location)
         if method == "readLine":
             if target is not None:
