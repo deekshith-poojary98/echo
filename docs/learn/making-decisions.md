@@ -1,17 +1,5 @@
 # Lesson 3 — Making decisions
 
-**You are here**
-
-1. Your first program ✓
-2. Values and variables ✓
-3. **Making decisions** ←
-4. Repeating things
-5. Functions
-6. Lists and hashes
-7. Strings
-8. Organizing programs
-9. Classes
-
 ## What are we learning?
 
 Programs often need to **choose**: do this, or do that.

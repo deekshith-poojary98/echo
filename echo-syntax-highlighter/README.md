@@ -111,9 +111,7 @@ Or CI-style: `python tools/sync_builtins.py --check`.
 
 Keywords and type names come from `src/echo/frontend/tokens.py` (`KEYWORDS`, `TYPE_NAMES`). Number, string, comment, and interpolation rules must match `src/echo/frontend/lexer.py`.
 
-The docs site imports this grammar directly (`docs/.vitepress/config.ts`). Updating the JSON updates markdown Echo fences; you do not copy the file into `docs/`.
-
-The playground editor uses a separate CodeMirror stream parser (`docs/.vitepress/theme/echoLanguage.ts`); `sync_builtins.py` keeps its `BUILTINS` set aligned with this grammar.
+The classic HTML docs render Echo fences as plain `<pre><code>` (no TextMate in the browser). Keep this grammar updated for the VS Code / Cursor extension; `tools/sync_builtins.py` still aligns related inventories.
 
 ## License
 

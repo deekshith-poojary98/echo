@@ -1,69 +1,105 @@
 # Operators
 
-Current operators and how they behave.
+Normative behavior for Echo operators. Related type rules: [Language semantics](/language-semantics). Precedence is listed lowest → highest binding at the end of this page.
 
-## Syntax
+## Catalog
 
-```echo
-+  -  *  /  %
-== != < > <= >=
-&& || !
-=
-+= -= *= /= %=
-```
+| Class | Operators |
+| --- | --- |
+| Assignment | `=` `+=` `-=` `*=` `/=` `%=` |
+| Logical or | `\|\|` |
+| Logical and | `&&` |
+| Equality | `==` `!=` |
+| Relational | `<` `>` `<=` `>=` |
+| Additive | `+` `-` |
+| Multiplicative | `*` `/` `%` |
+| Unary | `!` `-` (unary) |
+| Member / call / index | `.` `()` `[]` |
+
+Type-position `|` joins union members (`int | str`). It is not the boolean `||` operator.
+
+---
 
 ## Arithmetic
 
-- `+` `-` `*` `/` `%`
-- Unary `-` is supported
-- `"a" + "b"` and `[1] + [2]` concatenate; mixed `str + int` is a type error
+**Operators:** `+` `-` `*` `/` `%` · unary `-`
 
-### Integer division
+**Notes:**
 
-If both operands are `int`, `/` returns an `int` truncated toward zero.
+- `"a" + "b"` and `[1] + [2]` concatenate. Mixed `str + int` is a type error.
+- If both operands of `/` are `int`, the result is `int` truncated toward zero.
+- `int % int` follows truncation-toward-zero.
+- Division or modulo by zero **aborts**.
+
+**Example:**
 
 ```echo
 say(7 / 3);
 say(7 / -3);
+say(7 % 3);
 ```
-
-Output:
 
 ```text
 2
 -2
+1
 ```
 
-### Integer modulo
-
-`int % int` follows truncation-toward-zero. Division or modulo by zero aborts.
+---
 
 ## Comparison
 
-- `==` `!=` `<` `>` `<=` `>=`
-- `true == 1` is `false`
-- Lists and hashes compare structurally
+**Operators:** `==` `!=` `<` `>` `<=` `>=`
+
+**Notes:**
+
+- `true == 1` is `false` (`bool` is not an `int`).
+- Lists and hashes compare structurally.
+- Ordering on non-orderable combinations is a type / runtime error per the semantics contract.
+
+---
 
 ## Logical
 
-- `&&` `||` `!`
-- `&&` and `||` short-circuit
+**Operators:** `&&` `||` `!`
+
+**Notes:**
+
+- `&&` and `||` **short-circuit**.
+- Operands follow Echo truthiness for control use; prefer explicit `bool` in typed APIs.
+
+---
 
 ## Assignment
 
-- `=`
-- Compound: `+=` `-=` `*=` `/=` `%=` (same type and mutability rules as `x = x + y`; also on class fields: `this.x += 1`)
-- `arr[i] = value;`
-- `grid[r][c] = value;`
+**Operators:** `=` · compound `+=` `-=` `*=` `/=` `%=`
 
-`const` bindings reject reassignment and compound assign (**E3201**).
+**Notes:**
 
-## Type unions
+- Compound assign follows the same type and mutability rules as `x = x + y`.
+- Valid on locals, `use mut` bindings, index targets (`arr[i] = value`, `grid[r][c] = value`), and class fields (`this.x += 1`).
+- `const` bindings reject reassignment and compound assign (**E3201**).
 
-In type position, `|` joins members (`int | str`). `||` stays boolean or. See the language semantics contract.
+---
 
-## See Also
+## Precedence (low → high)
 
-- [Variables and Types](/getting-started/variables-and-types)
-- [Loops Reference](/reference/loops-reference)
-- [Language Reference](/reference/language-reference)
+1. Assignment (`=` and compounds) — right-associative
+2. `||`
+3. `&&`
+4. `==` `!=`
+5. `<` `>` `<=` `>=`
+6. `+` `-` (binary)
+7. `*` `/` `%`
+8. Unary `!` `-`
+9. Call, index, member access
+
+Use parentheses when mixing assignment-like readability with boolean chains.
+
+---
+
+## See also
+
+- [Loops](/reference/loops-reference)
+- [Language index](/reference/language-reference)
+- [Language semantics](/language-semantics)

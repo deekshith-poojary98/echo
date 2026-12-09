@@ -1,17 +1,5 @@
 # Lesson 1 — Your first program
 
-**You are here**
-
-1. **Your first program** ←
-2. Values and variables
-3. Making decisions
-4. Repeating things
-5. Functions
-6. Lists and hashes
-7. Strings
-8. Organizing programs
-9. Classes
-
 ## What are we learning?
 
 You will write one instruction, run it, and see text appear.

@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en" data-base="__BASE__">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Playground — Echo</title>
+  <script>
+    (function () {
+      try {
+        var t = localStorage.getItem("echo-docs-theme");
+        if (t !== "dark" && t !== "light") {
+          t = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+        }
+        document.documentElement.setAttribute("data-theme", t);
+      } catch (e) {}
+    })();
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Source+Code+Pro:wght@400;500;600&family=Source+Sans+3:ital,wght@0,400;0,600;0,700;1,400&family=Source+Serif+4:opsz,wght@8..60,600&display=swap">
+  <link rel="stylesheet" href="__BASE__style.css">
+  <link rel="icon" href="__BASE__echo_logo.jpg" type="image/jpeg">
+</head>
+<body>
+  __HEADER__
+  <div class="layout">
+    __SIDEBAR__
+    <main class="content playground">
+      <h1>Playground</h1>
+      <p>Try Echo in the browser. No install. Host I/O (files, HTTP, process) is disabled here.</p>
+
+      <label for="example">Example</label>
+      <select id="example"></select>
+
+      <label for="source">Source</label>
+      <div class="code-editor">
+        <pre class="code-mirror" id="source-mirror" aria-hidden="true"></pre>
+        <textarea id="source" spellcheck="false" autocomplete="off" autocapitalize="off"></textarea>
+      </div>
+
+      <div class="toolbar">
+        <button type="button" id="run">Run</button>
+        <button type="button" id="reset">Reset example</button>
+      </div>
+      <p class="status" id="status">Loading runtime…</p>
+
+      <label for="output">Output</label>
+      <pre class="output" id="output"></pre>
+    </main>
+  </div>
+  __FOOTER__
+  <script src="__BASE__echo-highlight.js"></script>
+  <script src="__BASE__site.js"></script>
+  <script src="__BASE__playground.js"></script>
+</body>
+</html>

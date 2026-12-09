@@ -1,12 +1,55 @@
-# Language Reference
+# Language index
 
-::: info Lookup page
-This is a **reference** page for looking things up — not a tutorial. For learning, use [Learn Echo](/learn/first-program). For deeper rules, see [Language Semantics](/language-semantics).
-:::
+Navigable index of Echo’s language surface. **Normative detail** lives in the contracts linked below. This page is a map, not a second semantics document.
 
-Compact lookup for syntax and built-ins.
+| Contract | Role |
+| --- | --- |
+| [Language semantics](/language-semantics) | Values, types, statements, functions, classes, execution |
+| [Module semantics](/module-semantics) | `export` / `import`, paths, `std/…` |
+| [Failure model](/failure-model) | Abort default, inquiry, `*Or` twins |
+
+Library callables: [Library index](/library/index).
+
+---
+
+## Values
+
+Echo values are `int`, `float`, `str`, `bool`, `null`, `list`, `hash`, and functions (user `fn` / lambda, or standalone / bound builtins).
+
+- `bool` is **not** a subtype of `int` (`true == 1` is `false`).
+- `null` is a value; it is not “name does not exist.”
+- `int` is arbitrary-precision; `float` is IEEE-754 binary64.
+
+Deep rules: [Language semantics — Values](/language-semantics#values).
+
+---
+
+## Types
+
+Variables are introduced with a type; reassignment does not repeat it:
+
+```echo
+name: str = "Echo";
+name = "Echo 2";
+```
+
+| Form | Meaning |
+| --- | --- |
+| `int` `float` `str` `bool` `dynamic` `list` `hash` | Built-in types |
+| `void` | Function return annotation only |
+| `T \| U` | Union (no `null` type member; prefer `str \| void`) |
+| `{ id: int }` | Open object shape |
+| `exact { id: int }` | Closed object shape |
+| `fn(int) -> int` | Function type |
+| `class` / `interface` | Nominal types |
+
+Runtime checks on declare, assign, argument bind, and return. See [Language semantics — Types](/language-semantics#types).
+
+---
 
 ## Statements
+
+Compact catalog. Semantics and edge cases are in the contract.
 
 ```echo
 name: str = "Echo";
@@ -24,81 +67,87 @@ foreach item: str in items { ... }
 fn greet(name: str) { ... }
 fn lock(const xs: list) { ... }
 class Point {
-    new {
-        x: int = 0;
-        y: int = 0;
-    }
-    fn origin() -> Point {
-        return Point {};
-    }
-    fn length(this) -> int {
-        return this.x * this.x + this.y * this.y;
-    }
+    new { x: int = 0; y: int = 0; }
+    fn origin() -> Point { return Point {}; }
+    fn length(this) -> int { return this.x * this.x + this.y * this.y; }
 }
-interface Named {
-    fn name(this) -> str;
-}
+interface Named { fn name(this) -> str; }
 class User implements Named {
     new { label: str; }
-    fn name(this) -> str {
-        return this.label;
-    }
+    fn name(this) -> str { return this.label; }
 }
-p: Point = Point.origin();
-say(p.length());
-say(Point.length(Point { x: 3, y: 4 }));
-return;
-break;
-continue;
 use name;
 use mut count;
 watch count;
+return;
+break;
+continue;
 ```
 
-## Built-in Types
+---
 
-- `int`, `float`, `str`, `bool`, `dynamic`, `list`, `hash`
-- `void` — function return annotations only
-- Unions: `int | str` (no `null` type member; prefer `str | void`)
-- Object shapes: `{ id: int }` (open) and `exact { id: int }` (closed)
-- Nominal classes: `class Point { new { x: int = 0; y: int; } }` (named `Point { y: 4 }` or positional `Point(0, 4)`; unbound methods `Point.length(p)`)
-- Interfaces: `interface Named { fn name(this) -> str; }` (optional `class User implements Named`)
-- Function types: `fn(int) -> int`
+## Expressions and operators
 
-## Literals
+Arithmetic, comparison, logical, assignment, and compound assignment: [Operators](/reference/operators).
 
-- Integers: `123`; floats: `12.34`, `.5`, scientific form
-- Strings: `"hello"`, `'hello'`, multiline `"""` / `'''`
-- Booleans: `true`, `false`; null: `null`
-- Lists: `[1, 2, 3]`; hashes: `{ key: value }`
-- Ranges as values: `0...10`, `0..10`, optional `by`
+Ranges as values (`0...10`, `0..10`, optional `by`) and loops: [Loops](/reference/loops-reference).
 
-## Operators
+String interpolation `${expr}` inside string literals — see [Language semantics](/language-semantics) and [Strings (library)](/library/string).
 
-- Arithmetic: `+ - * / %`
-- Comparison: `== != < > <= >=`
-- Logical: `&& || !`
-- Assignment: `=` and `+= -= *= /= %=`
+---
 
-## Function Forms
+## Functions
 
 ```echo
 fn name(a: int) { ... }
 fn name(a: int) -> int { ... }
 fn square(x: int) => x * x;
-fn square(x: int) -> int => x * x;
 fn add(a: int, b: int = 0) -> int { return a + b; }
 fn sum(parts: int...) -> int { ... }
 ```
 
-Named functions and lambdas are values. Standalone builtins (`say`, `map`, …) and bound methods (`xs.map`) are values too (0.7.3). If a function contains `return`, it must declare a return type.
+If a function contains `return`, it must declare a return type. Named functions, lambdas, standalone builtins, and bound methods are values (0.7.3).
 
-## Notes
+---
 
-Quick lookup only. Semantics contract: [language-semantics.md](/language-semantics). Guides live under Getting Started and Examples.
+## Scope: `use`, `mut`, `watch`
 
-## See Also
+Lexical scope; `use` / `use mut` for outer bindings; `watch` for observation. Contract: [Language semantics](/language-semantics). Guide: [Scope, use, and watch](/core-concepts/scope-use-watch).
 
-- [Built-in Methods](/standard-library/built-in-methods)
-- [Operators](/reference/operators)
-- [Variables and Types](/getting-started/variables-and-types)
+---
+
+## Classes and interfaces
+
+Nominal `class` with `new { ... }` fields, instance methods (`this`), type methods, unbound methods (`Point.length(p)`), and optional `interface` / `implements`. No inheritance (`extends`).
+
+---
+
+## Modules
+
+```echo
+export add;
+import add from "lib/math";
+import stdOk from "std/meta";
+```
+
+Paths: sibling, `./…`, `../…`, nested `"lib/math"`, reserved `"std/…"`. Full rules: [Module semantics](/module-semantics).
+
+---
+
+## Failure
+
+Abort is the default. Recovery is inquiry (`fileExists`, …) and `*Or` twins (`readFileOr`, …), not `try` / `catch`. See [Failure model](/failure-model).
+
+---
+
+## Execution and CLI
+
+Run a file, REPL, `check`, `test`, `fmt`, `lint`, `builtins`, `std`, `lsp`, `ide`: [CLI and execution](/reference/cli-and-execution-model).
+
+---
+
+## See also
+
+- [Library index](/library/index)
+- [Error codes](/errors-diagnostics/errors-and-troubleshooting)
+- [Known limitations](/errors-diagnostics/known-limitations)

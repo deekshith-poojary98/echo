@@ -1,17 +1,5 @@
 # Lesson 5 — Functions
 
-**You are here**
-
-1. Your first program ✓
-2. Values and variables ✓
-3. Making decisions ✓
-4. Repeating things ✓
-5. **Functions** ←
-6. Lists and hashes
-7. Strings
-8. Organizing programs
-9. Classes
-
 ## What are we learning?
 
 A **function** is a **named group of instructions** you can run whenever you need them.

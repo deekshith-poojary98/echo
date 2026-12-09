@@ -1,9 +1,5 @@
 # Lesson 9 — Classes
 
-**You are here**
-
-1–8 done · **9. Classes** ←
-
 ## What are we learning?
 
 A **class** is a blueprint for a kind of value that has:

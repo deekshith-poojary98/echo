@@ -1,9 +1,5 @@
 # Lesson 7 — Strings
 
-**You are here**
-
-1–6 done · **7. Strings** ← · 8–9 next
-
 ## What are we learning?
 
 A **string** is text. In Echo its type name is `str`.

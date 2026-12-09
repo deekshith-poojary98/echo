@@ -1,9 +1,5 @@
 # Lesson 6 — Lists and hashes
 
-**You are here**
-
-1–5 done · **6. Lists and hashes** ← · 7–9 next
-
 ## What are we learning?
 
 A **list** is an ordered row of values: first, second, third, …

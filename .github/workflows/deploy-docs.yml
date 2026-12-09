@@ -21,28 +21,24 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Setup Node
-        uses: actions/setup-node@v4
+      - name: Setup Python
+        uses: actions/setup-python@v5
         with:
-          node-version: 20
-          cache: npm
-          cache-dependency-path: docs/package-lock.json
+          python-version: "3.12"
 
       - name: Setup Pages
         uses: actions/configure-pages@v5
 
-      - name: Install dependencies
-        working-directory: docs
-        run: npm ci
+      - name: Install docs build dependency
+        run: python3 -m pip install markdown
 
-      - name: Build VitePress site
-        working-directory: docs
-        run: npm run docs:build
+      - name: Build classic HTML docs
+        run: python3 tools/build_classic_docs.py --base /echo/
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          path: docs/.vitepress/dist
+          path: docs/_site
 
   deploy:
     environment:

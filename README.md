@@ -2,7 +2,7 @@
 
 Echo is a small interpreted scripting language. Types are declared explicitly and checked at runtime. Abort is the default failure mode; recovery is inquiry and `*Or` twins, not `try` / `catch`.
 
-Docs: [https://deekshith-poojary98.github.io/echo/](https://deekshith-poojary98.github.io/echo/) — includes a [browser playground](https://deekshith-poojary98.github.io/echo/playground).
+Docs: [https://deekshith-poojary98.github.io/echo/](https://deekshith-poojary98.github.io/echo/) (plain HTML) — includes a [browser playground](https://deekshith-poojary98.github.io/echo/playground.html).
 
 ```echo
 import add from "lib/math";
@@ -31,7 +31,7 @@ say("std ready:", stdOk());
 
 - No class inheritance (`extends`), no generics, no `try` / `catch`, no package registry
 - Type inference is limited — you still declare types
-- See [Known Limitations](https://deekshith-poojary98.github.io/echo/errors-diagnostics/known-limitations) and [failure model](https://deekshith-poojary98.github.io/echo/failure-model)
+- See [Known Limitations](https://deekshith-poojary98.github.io/echo/errors-diagnostics/known-limitations.html) and [failure model](https://deekshith-poojary98.github.io/echo/failure-model.html)
 
 ## Install
 
@@ -69,7 +69,7 @@ elang path/to/file.echo
 
 - `src/echo/` — frontend, semantics, modules, runtime, CLI
 - `src/echo/std/` — install-tree modules for `import … from "std/…"`
-- `docs/` — VitePress site (this is the docs source)
+- `docs/` — authoritative manual (markdown); classic HTML site via `tools/build_classic_docs.py`
 - `docs/language-semantics.md` — language contract (v0.2 base; additive through **2.1.x**)
 - `docs/module-semantics.md` — v0.3 module contract (+ **2.0** / **2.1** path / std notes)
 - `docs/reference/builtin-inventory.md` — generated prelude list

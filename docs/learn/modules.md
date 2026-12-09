@@ -1,9 +1,5 @@
 # Lesson 8 — Organizing programs (modules)
 
-**You are here**
-
-1–7 done · **8. Organizing programs** ← · 9 next
-
 ## What are we learning?
 
 A **module** is one `.echo` file.
