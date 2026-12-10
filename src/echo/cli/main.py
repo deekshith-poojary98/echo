@@ -652,7 +652,13 @@ def _main_ide(argv: list[str]) -> int:
     return launch(args.source)
 
 
-def format_file(source_path: str, *, check: bool = False, plain: bool = False) -> int:
+def format_file(
+    source_path: str,
+    *,
+    check: bool = False,
+    diff: bool = False,
+    plain: bool = False,
+) -> int:
     opened = _open_source_file(source_path, plain)
     if opened is None:
         return 1
@@ -666,6 +672,18 @@ def format_file(source_path: str, *, check: bool = False, plain: bool = False) -
         return 0
     if check:
         print(file_path)
+        return 1
+    if diff:
+        import difflib
+
+        label = str(file_path)
+        for line in difflib.unified_diff(
+            source.splitlines(keepends=True),
+            formatted.splitlines(keepends=True),
+            fromfile=f"a/{label}",
+            tofile=f"b/{label}",
+        ):
+            print(line, end="")
         return 1
     file_path.write_text(formatted, encoding="utf-8")
     return 0
@@ -686,7 +704,22 @@ def _collect_echo_files(source_path: str, plain: bool) -> list[Path] | int:
 def _main_fmt(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="echo fmt", description="Format Echo source files")
     parser.add_argument("paths", nargs="*", help="Files or directories of .echo sources")
-    parser.add_argument("--check", action="store_true", help="Exit 1 if any file would change")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument(
+        "--check",
+        action="store_true",
+        help="Exit 1 if any file would change (print paths; do not write)",
+    )
+    mode.add_argument(
+        "--diff",
+        action="store_true",
+        help="Print a unified diff of formatting changes; exit 1 if dirty (do not write)",
+    )
+    mode.add_argument(
+        "--write",
+        action="store_true",
+        help="Rewrite files in place (default when neither --check nor --diff is set)",
+    )
     parser.add_argument("--plain", action="store_true", help="Disable Rich styling and use plain text output")
     args = parser.parse_args(argv)
     if not args.paths:
@@ -698,7 +731,12 @@ def _main_fmt(argv: list[str]) -> int:
         if isinstance(collected, int):
             return collected
         for file_path in collected:
-            code = format_file(str(file_path), check=args.check, plain=args.plain)
+            code = format_file(
+                str(file_path),
+                check=args.check,
+                diff=args.diff,
+                plain=args.plain,
+            )
             if code != 0:
                 status = code
     return status

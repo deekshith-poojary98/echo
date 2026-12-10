@@ -980,8 +980,9 @@ Python interpreter package.
 **Status.** Implemented (0.5.4).
 
 `elang fmt [paths...]` rewrites Echo sources in place. `--check` reports
-dirty files without writing. Directory arguments recurse for `*.echo`.
-Go’s `gofmt` is still the reference: one style, no layout knobs.
+dirty files without writing; `--diff` prints a unified diff (**2.3.1**);
+`--write` is an explicit rewrite alias. Directory arguments recurse for
+`*.echo`. Go’s `gofmt` is still the reference: one style, no layout knobs.
 
 **Priority.** Tooling. Shipped.
 
@@ -1058,24 +1059,28 @@ Live hover, go-to-definition, and analyzer diagnostics come from `elang lsp`
 (**2.1.2**–**2.1.4**). Commands / Run Task still run `elang check`, `fmt`,
 `lint`, and `test` (`--plain`) so CLI diagnostics appear in the Problems panel
 as a fallback. Format Document shells out to `elang fmt`. Not a full IDE
-language-server product (no completions, rename, etc.).
+language-server product (completions and signature help are thin; no rename /
+workspace symbols).
 
-**Priority.** Tooling. Stub + client shipped through **2.1.4**.
+**Priority.** Tooling. Stub + client shipped through **2.1.4**; completion /
+signature help through **2.3.x**.
 
-**Possible version.** Done through **2.1.4**.
+**Possible version.** Done through **2.1.4** (+ **2.3** completions).
 
 ---
 
 ### Language server
 
-**Status.** Thin stub shipped (**2.1.2**–**2.1.4**). Full LSP-as-product held.
+**Status.** Thin stub shipped (**2.1.2**–**2.1.4**); completion (**2.3.0**);
+signature help (**2.3.1**). Full LSP-as-product held.
 
-`elang lsp` (stdio): diagnostics, builtin hover, goto-def for local + imports.
+`elang lsp` (stdio): diagnostics, builtin hover, goto-def for local + imports,
+completion (keywords / prelude / locals), signature help for builtins.
 Editor client wires it by default (`echo.lsp.enabled`).
 
-**Priority.** Later for full product; stub done.
+**Priority.** Later for full product; stub + thin features done.
 
-**Possible version.** Stub **2.1.2**–**2.1.4**.
+**Possible version.** Stub **2.1.2**–**2.1.4**; completion / signature help **2.3.x**.
 
 ---
 

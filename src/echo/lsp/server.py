@@ -10,6 +10,7 @@ from echo.lsp.completion import completions_at
 from echo.lsp.diagnostics import collect_diagnostics
 from echo.lsp.definition import definition_at
 from echo.lsp.hover import hover_at
+from echo.lsp.signature_help import signature_help_at
 from echo.runtime.host import Host
 
 
@@ -85,6 +86,9 @@ class LspServer:
                             "triggerCharacters": ["."],
                             "resolveProvider": False,
                         },
+                        "signatureHelpProvider": {
+                            "triggerCharacters": ["(", ","],
+                        },
                     },
                     "serverInfo": {"name": "echo-lsp", "version": __version__},
                 },
@@ -116,6 +120,9 @@ class LspServer:
             return
         if method == "textDocument/completion":
             self._completion(request_id, params)
+            return
+        if method == "textDocument/signatureHelp":
+            self._signature_help(request_id, params)
             return
         if request_id is not None:
             self._write_message(
@@ -196,6 +203,19 @@ class LspServer:
             int(position.get("line", 0)),
             int(position.get("character", 0)),
             host=self.host,
+        )
+        self._reply(request_id, result)
+
+    def _signature_help(self, request_id: object, params: dict) -> None:
+        doc = params.get("textDocument") or {}
+        uri = doc.get("uri") or ""
+        position = params.get("position") or {}
+        text = self.documents.get(uri, "")
+        result = signature_help_at(
+            uri,
+            text,
+            int(position.get("line", 0)),
+            int(position.get("character", 0)),
         )
         self._reply(request_id, result)
 

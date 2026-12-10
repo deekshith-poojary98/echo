@@ -9,6 +9,7 @@ Already in the language or CLI:
 - File modules: `import` / `export` (v0.3); nested / relative paths (**2.0.0**); cycle / resolver diagnostics polish (**2.0.1**); `std/…` install-tree path (**2.0.2**); std peels through `std/re` / `std/time` (**2.0.3**–**2.0.6**); prelude policy / `--require-std` (**2.0.7**; later default); docs / examples / playground (**2.0.8**); series close (**2.0.9**)
 - Learnability polish: diagnostics + REPL + smaller default prelude; think-aloud protocol for lessons 1–4 ([protocol](/project/think-aloud-lessons-1-4))
 - Learnability Next (**2.3.0**): `elang new`, `a[i] +=`, `if` expr, local inference, optional `;`, `--level 1..4`, profile notes, LSP completion (test DSL still held)
+- Learnability polish (**2.3.1**): `elang fmt --diff` / `--write`; LSP signature help for builtins
 - REPL (`elang` with no file), `elang check`, `elang test`, `elang fmt`, `elang lint`, `elang builtins`, `elang std`, `elang lsp`, `elang ide`
 - Exact object types: `exact { ... }` (0.7.2)
 - Number literals `.5` / scientific form; multiline strings

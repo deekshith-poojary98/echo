@@ -87,7 +87,7 @@ elang --version
 **Success looks like this** (version number may match what you installed):
 
 ```text
-Echo 2.3.0
+Echo 2.3.1
 ```
 
 If you see that line, Echo is installed.
@@ -195,7 +195,7 @@ elang examples/language_feature_smoke.echo
 - `elang path/to/file.echo` — run a file
 - `elang check [paths...]`
 - `elang test [paths...]`
-- `elang fmt [paths...] [--check]`
+- `elang fmt [paths...] [--check|--diff|--write]`
 - `elang lint [paths...]`
 - `elang builtins` / `elang builtins --count`
 - `elang std` / `elang std --exports`

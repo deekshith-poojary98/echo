@@ -254,6 +254,8 @@ Program `say` output is shown. Editor can run `elang test --plain` as a task.
 elang fmt program.echo
 elang fmt src/
 elang fmt program.echo --check
+elang fmt program.echo --diff
+elang fmt program.echo --write
 elang fmt program.echo --plain
 ```
 
@@ -261,6 +263,8 @@ Rewrites sources in place to the canonical layout (4-space indent, comments kept
 
 - Directory → recursive `*.echo`.
 - `--check`: print paths that would change, exit 1; clean → silence, exit 0.
+- `--diff`: print a unified diff of formatting changes, exit 1 if dirty; clean → silence, exit 0 (does not write).
+- `--write`: rewrite in place (default when neither `--check` nor `--diff` is set). Mutually exclusive with `--check` / `--diff`.
 - Parse errors match `elang check`; file is not written.
 - No path → help, exit 2. First token must be `fmt`; `elang fmt.echo` still runs that file.
 - Editor: Format Document / Format workspace.

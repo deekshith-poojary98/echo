@@ -128,3 +128,33 @@ def test_fmt_no_path_prints_help_and_fails():
     assert code == 2
     assert "usage" in output.lower()
     assert "echo fmt" in output
+
+
+def test_fmt_diff_prints_unified_diff_and_does_not_write(tmp_path):
+    app = tmp_path / "app.echo"
+    original = "x:int=1;\n"
+    app.write_text(original, encoding="utf-8")
+    code, output = _run_main(["fmt", "--diff", str(app), "--plain"])
+    assert code == 1
+    assert "--- a/" in output
+    assert "+++ b/" in output
+    assert "-x:int=1;" in output or "-x:int=1" in output
+    assert "+x: int = 1;" in output or "+x: int = 1" in output
+    assert app.read_text(encoding="utf-8") == original
+
+
+def test_fmt_diff_clean_exits_zero(tmp_path):
+    app = tmp_path / "app.echo"
+    app.write_text("x: int = 1;\n", encoding="utf-8")
+    code, output = _run_main(["fmt", "--diff", str(app), "--plain"])
+    assert code == 0
+    assert output == ""
+
+
+def test_fmt_write_alias_rewrites(tmp_path):
+    app = tmp_path / "app.echo"
+    app.write_text("x:int=1;\n", encoding="utf-8")
+    code, output = _run_main(["fmt", "--write", str(app), "--plain"])
+    assert code == 0
+    assert output == ""
+    assert app.read_text(encoding="utf-8") == "x: int = 1;\n"
