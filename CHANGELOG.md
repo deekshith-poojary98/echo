@@ -1,17 +1,8 @@
 # Changelog
 
-## 2.3.1
-
-Learnability polish on top of **2.3.0**. No new language syntax.
-
-CLI / tooling:
-
-- `elang fmt --diff` prints a unified diff and exits 1 when dirty (does not write); `--write` is an explicit in-place rewrite alias
-- LSP `textDocument/signatureHelp` for builtin calls (trigger on `(` / `,`)
-
 ## 2.3.0
 
-Learnability “Next” slice (X8 / X3 / X1 / X2 / X4 / X6 / X7). X5 test DSL stays held.
+Learnability Next + polish (X8 / X3 / X1 / X2 / X4 / X6 / X7 / L5). X5 test DSL stays held.
 
 Language:
 
@@ -23,7 +14,8 @@ CLI / tooling:
 
 - `elang new <path>` scaffolds `main.echo`, `main_test.echo`, README (require-std default)
 - `--level 1..4` staged language subset (omit for full language)
-- LSP `textDocument/completion` (keywords, prelude builtins, best-effort locals)
+- `elang fmt --diff` prints a unified diff and exits 1 when dirty (does not write); `--write` is an explicit in-place rewrite alias
+- LSP `textDocument/completion` (keywords, prelude builtins, best-effort locals) and `signatureHelp` for builtin calls (trigger on `(` / `,`)
 - Profile harness `tools/profile_echo.py` + notes in `docs/project/profile-notes-x6.md` (no slot/cache this pass)
 
 ## 2.2.2

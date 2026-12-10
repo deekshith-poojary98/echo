@@ -980,7 +980,7 @@ Python interpreter package.
 **Status.** Implemented (0.5.4).
 
 `elang fmt [paths...]` rewrites Echo sources in place. `--check` reports
-dirty files without writing; `--diff` prints a unified diff (**2.3.1**);
+dirty files without writing; `--diff` prints a unified diff (**2.3.0**);
 `--write` is an explicit rewrite alias. Directory arguments recurse for
 `*.echo`. Go’s `gofmt` is still the reference: one style, no layout knobs.
 
@@ -1071,8 +1071,8 @@ signature help through **2.3.x**.
 
 ### Language server
 
-**Status.** Thin stub shipped (**2.1.2**–**2.1.4**); completion (**2.3.0**);
-signature help (**2.3.1**). Full LSP-as-product held.
+**Status.** Thin stub shipped (**2.1.2**–**2.1.4**); completion + signature
+help (**2.3.0**). Full LSP-as-product held.
 
 `elang lsp` (stdio): diagnostics, builtin hover, goto-def for local + imports,
 completion (keywords / prelude / locals), signature help for builtins.
