@@ -1464,3 +1464,37 @@ def test_write_file_non_utf8_contents_does_not_create_empty_file(tmp_path):
     assert "E2803" in result.output
     assert not dest.exists()
 
+
+def test_bound_builtin_missing_args_is_echo_error_not_python():
+    # Method form skips semantic arity checks; dispatch used to IndexError on args[0].
+    cases = [
+        ("say([1, 2].zip());\n", "zip()"),
+        ('say("a".split());\n', "split()"),
+        ('say("a".repeat());\n', "repeat()"),
+        ("say([0].rangeList());\n", "rangeList()"),
+        ("say([1, 2, 3].slice());\n", "slice()"),
+        ("say([1, 2, 3].slice(0));\n", "slice()"),
+        ('say("hi".padStart(5));\n', "padStart()"),
+        ('say("a".replace("a"));\n', "replace()"),
+        ('say("https://example.com".httpPost());\n', "httpPost()"),
+    ]
+    for source, name in cases:
+        result = run_echo(source)
+        assert result.exit_code == 1, source
+        assert_no_python_leak(result)
+        assert name in result.output, result.output
+        assert "E2620" in result.output, result.output
+
+
+def test_bound_builtin_value_missing_args_is_echo_error_not_python():
+    result = run_echo(
+        """
+z: dynamic = [1, 2].zip;
+say(z());
+"""
+    )
+    assert result.exit_code == 1
+    assert_no_python_leak(result)
+    assert "zip()" in result.output
+    assert "E2620" in result.output
+

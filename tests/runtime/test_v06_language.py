@@ -1083,6 +1083,14 @@ def test_zip_rejects_non_list():
     assert "list" in right.output
 
 
+def test_zip_method_missing_right_is_echo_error():
+    result = run_echo("say([1, 2].zip());\n")
+    assert result.exit_code == 1
+    assert_no_python_leak(result)
+    assert "zip()" in result.output
+    assert "E2620" in result.output
+
+
 def test_unique_first_occurrences_in_order():
     result = run_echo(
         """
