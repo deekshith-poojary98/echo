@@ -1,0 +1,289 @@
+"""Native VM ↔ Python tree-walker conformance for the supported subset.
+
+Requires the `echo_vm` extension (`maturin develop … --features python --release`).
+Run: pytest tests/runtime/test_native_conformance.py -q
+"""
+
+from __future__ import annotations
+
+import pytest
+
+from echo.frontend.lexer import Lexer
+from echo.frontend.parser import Parser
+from echo.runtime.compiler import NativeCompileError, compile_program
+from echo.runtime.host import Host
+from echo.semantics.analyzer import SemanticAnalyzer
+from helpers import assert_runtime_parity, run_echo
+
+pytestmark = pytest.mark.native
+
+
+def _has_vm() -> bool:
+    try:
+        import echo_vm  # noqa: F401
+
+        return True
+    except ImportError:
+        return False
+
+
+require_vm = pytest.mark.skipif(not _has_vm(), reason="echo_vm extension not built")
+
+
+# --- parity cases: (id, source) -------------------------------------------------
+
+PARITY_CASES: list[tuple[str, str]] = [
+    (
+        "arith_basic",
+        """
+say(1 + 2 * 3);
+say(10 / 3);
+say(10 % 3);
+say(-5 + 2);
+""",
+    ),
+    (
+        "compare_and_bool",
+        """
+say(1 < 2);
+say(2 <= 2);
+say(3 > 2);
+say(3 >= 4);
+say(1 == 1);
+say(1 != 2);
+say(true && false);
+say(false || true);
+say(!false);
+""",
+    ),
+    (
+        "locals_assign",
+        """
+x = 10;
+x += 5;
+x -= 2;
+x *= 2;
+say(x);
+""",
+    ),
+    (
+        "if_else",
+        """
+n = 3;
+if n > 2 {
+  say("big");
+} else {
+  say("small");
+}
+if n < 0 {
+  say("neg");
+} else {
+  say("nonneg");
+}
+""",
+    ),
+    (
+        "if_expression",
+        """
+n = 4;
+msg = if n % 2 == 0 { "even" } else { "odd" };
+say(msg);
+""",
+    ),
+    (
+        "while_countdown",
+        """
+n = 3;
+while n > 0 {
+  say(n);
+  n -= 1;
+}
+say("done");
+""",
+    ),
+    (
+        "for_exclusive",
+        """
+total = 0;
+for i: int in 0...5 {
+  total += i;
+}
+say(total);
+""",
+    ),
+    (
+        "for_inclusive",
+        """
+total = 0;
+for i: int in 0..4 {
+  total += i;
+}
+say(total);
+""",
+    ),
+    (
+        "for_by_step",
+        """
+for i: int in 0...10 by 3 {
+  say(i);
+}
+""",
+    ),
+    (
+        "fn_call_return",
+        """
+fn add(a: int, b: int) -> int {
+  return a + b;
+}
+say(add(20, 22));
+""",
+    ),
+    (
+        "fn_nested_calls",
+        """
+fn twice(x: int) -> int { return x + x; }
+fn pipe(x: int) -> int { return twice(twice(x)); }
+say(pipe(3));
+""",
+    ),
+    (
+        "fib_10",
+        """
+fn fib(n: int) -> int {
+  if n <= 1 { return n; }
+  return fib(n - 1) + fib(n - 2);
+}
+say(fib(10));
+""",
+    ),
+    (
+        "list_index_get",
+        """
+xs = [10, 20, 30];
+say(xs[0]);
+say(xs[2]);
+say(xs.length());
+""",
+    ),
+    (
+        "list_index_set",
+        """
+xs = [1, 2, 3];
+xs[1] = 99;
+say(xs[0]);
+say(xs[1]);
+say(xs[2]);
+""",
+    ),
+    (
+        "foreach_sum",
+        """
+total = 0;
+foreach x: int in [1, 2, 3, 4, 5] {
+  total += x;
+}
+say(total);
+""",
+    ),
+    (
+        "hash_lookup",
+        """
+h = { a: 7, b: 8 };
+say(h["a"]);
+say(h["b"]);
+""",
+    ),
+    (
+        "string_literal_and_concat_interp",
+        """
+name = "Echo";
+n = 3;
+say("hi");
+say("hi ${name}");
+say("n=${n}");
+""",
+    ),
+    (
+        "short_circuit",
+        """
+fn boom() -> bool {
+  say("boom");
+  return true;
+}
+say(false && boom());
+say(true || boom());
+""",
+    ),
+    (
+        "multi_say_args",
+        """
+say(1, 2, 3);
+say("a", "b");
+""",
+    ),
+    (
+        "float_arith",
+        """
+say(1.5 + 2.25);
+say(3.0 * 2.0);
+""",
+    ),
+]
+
+
+@require_vm
+@pytest.mark.parametrize("case_id,source", PARITY_CASES, ids=[c[0] for c in PARITY_CASES])
+def test_parity_with_python_runtime(case_id: str, source: str):
+    assert_runtime_parity(source, filename=f"<parity:{case_id}>")
+
+
+@require_vm
+def test_native_rejects_class():
+    host = Host(require_std=True)
+    source = "class Point { new { x: int; } }\n"
+    tokens = Lexer().tokenize(source, filename="<t>")
+    program = Parser(tokens).parse()
+    SemanticAnalyzer().analyze(
+        program, scope=SemanticAnalyzer.prelude_scope(program.location, host)
+    )
+    with pytest.raises(NativeCompileError) as exc:
+        compile_program(program)
+    assert "not supported on native runtime" in str(exc.value).lower() or "Class" in str(
+        exc.value
+    )
+
+
+@require_vm
+def test_native_rejects_switch():
+    host = Host(require_std=True)
+    source = """
+x = 1;
+switch x {
+  1 { say("one"); }
+  else { say("other"); }
+}
+"""
+    tokens = Lexer().tokenize(source, filename="<t>")
+    program = Parser(tokens).parse()
+    SemanticAnalyzer().analyze(
+        program, scope=SemanticAnalyzer.prelude_scope(program.location, host)
+    )
+    with pytest.raises(NativeCompileError):
+        compile_program(program)
+
+
+@require_vm
+def test_native_div_by_zero_aborts():
+    result = run_echo("say(1 / 0);\n", host=Host(require_std=True), runtime="native")
+    assert result.exit_code != 0
+    assert "division" in result.output.lower() or "Error" in result.output or result.exit_code == 1
+
+
+@require_vm
+def test_cli_runtime_native_flag(tmp_path):
+    from echo.cli.main import main
+
+    path = tmp_path / "hi.echo"
+    path.write_text("say(1 + 1);\n", encoding="utf-8")
+    code = main([str(path), "--plain", "--runtime", "native"])
+    assert code == 0

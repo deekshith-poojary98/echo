@@ -83,8 +83,17 @@ except ImportError:
     Panel = None
 
 
-def run_source(source: str, filename: str = "<input>", *, plain: bool = True, host: Host | None = None) -> int:
+def run_source(
+    source: str,
+    filename: str = "<input>",
+    *,
+    plain: bool = True,
+    host: Host | None = None,
+    runtime: str = "python",
+) -> int:
     host = host or Host()
+    if runtime == "native":
+        return _run_native_source(source, filename, plain=plain, host=host)
     interpreter = Interpreter(host=host)
     try:
         tokens = Lexer().tokenize(source, filename=filename)
@@ -101,6 +110,23 @@ def run_source(source: str, filename: str = "<input>", *, plain: bool = True, ho
         _print_error(exc, source, plain)
         _print_stack(interpreter, plain)
         _print_watched(interpreter, plain)
+        return 1
+
+
+def _run_native_source(
+    source: str,
+    filename: str,
+    *,
+    plain: bool,
+    host: Host,
+) -> int:
+    from echo.runtime.native import run_native_source
+
+    try:
+        code, _output = run_native_source(source, filename, host=host, capture=False)
+        return code
+    except EchoError as exc:
+        _print_error(exc, source, plain)
         return 1
 
 
@@ -152,12 +178,30 @@ def check_file(source_path: str, plain: bool = False, host: Host | None = None) 
         return 1
 
 
-def run_file(source_path: str, plain: bool = False, host: Host | None = None) -> int:
+def run_file(
+    source_path: str,
+    plain: bool = False,
+    host: Host | None = None,
+    *,
+    runtime: str = "python",
+) -> int:
     host = host or Host()
     opened = _open_source_file(source_path, plain)
     if opened is None:
         return 1
     file_path, source = opened
+    if runtime == "native":
+        if "import " in source:  # cheap guard; analyzer path still catches real imports
+            tokens = Lexer().tokenize(source, filename=str(file_path))
+            program = Parser(tokens).parse()
+            if _has_imports(program):
+                _print_plain_error(
+                    "Error",
+                    "native runtime does not support import yet; use --runtime python",
+                    plain,
+                )
+                return 1
+        return _run_native_source(source, str(file_path), plain=plain, host=host)
     interpreter = Interpreter(host=host)
     try:
         tokens = Lexer().tokenize(source, filename=str(file_path))
@@ -289,6 +333,12 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("source", nargs="?", help="Path to .echo source file")
     parser.add_argument("--plain", action="store_true", help="Disable Rich styling and use plain text output")
+    parser.add_argument(
+        "--runtime",
+        choices=("python", "native"),
+        default="python",
+        help="Execution engine (native = Rust bytecode VM; default python until parity)",
+    )
     _add_prelude_policy_args(parser)
     _add_level_arg(parser)
     parser.add_argument(
@@ -311,8 +361,11 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     host = _host_from_args(args, program_args=program_args)
     if not args.source:
+        if args.runtime == "native":
+            _print_plain_error("Error", "native runtime REPL is not supported yet; pass a file", args.plain)
+            return 1
         return run_repl(plain=args.plain, host=host)
-    return run_file(args.source, plain=args.plain, host=host)
+    return run_file(args.source, plain=args.plain, host=host, runtime=args.runtime)
 
 
 def run_repl(*, plain: bool = True, host: Host | None = None) -> int:

@@ -49,13 +49,31 @@ def run_echo(
     filename: str = "<test>",
     host: Host | None = None,
     stdin_lines: list[str] | None = None,
+    runtime: str = "python",
 ) -> ExecutionResult:
     host = host if host is not None else full_prelude_host()
+    if runtime == "native":
+        # Rust println bypasses Python redirect_stdout; use the VM's captured buffer.
+        from echo.errors import EchoError
+        from echo.runtime.native import run_native_source
+
+        try:
+            exit_code, output = run_native_source(source, filename, host=host, capture=True)
+        except EchoError as exc:
+            return ExecutionResult(1, f"Error: {exc}\n")
+        except Exception as exc:  # noqa: BLE001 — unexpected leak
+            raise AssertionError(
+                f"native run failed: {type(exc).__name__}: {exc}"
+            ) from exc
+        return ExecutionResult(exit_code, output)
+
     stdout = StringIO()
     with redirect_stdout(stdout):
         try:
             if stdin_lines is None:
-                exit_code = run_source(source, filename=filename, plain=True, host=host)
+                exit_code = run_source(
+                    source, filename=filename, plain=True, host=host, runtime=runtime
+                )
             else:
                 from unittest.mock import patch
 
@@ -68,12 +86,33 @@ def run_echo(
                         raise EOFError from exc
 
                 with patch("builtins.input", side_effect=_fake_input):
-                    exit_code = run_source(source, filename=filename, plain=True, host=host)
+                    exit_code = run_source(
+                        source, filename=filename, plain=True, host=host, runtime=runtime
+                    )
         except Exception as exc:  # noqa: BLE001 — leak detector
             raise AssertionError(
                 f"Python exception leaked to the Echo user: {type(exc).__name__}: {exc}"
             ) from exc
     return ExecutionResult(exit_code, stdout.getvalue())
+
+
+def assert_runtime_parity(
+    source: str,
+    *,
+    filename: str = "<parity>",
+    host: Host | None = None,
+) -> None:
+    """Run the same program on python and native; require matching exit + stdout."""
+    host = host if host is not None else Host(require_std=True)
+    py = run_echo(source, filename=filename, host=host, runtime="python")
+    nat = run_echo(source, filename=filename, host=host, runtime="native")
+    assert nat.exit_code == py.exit_code, (
+        f"exit mismatch python={py.exit_code} native={nat.exit_code}\n"
+        f"python out:\n{py.output!r}\nnative out:\n{nat.output!r}"
+    )
+    assert nat.output.strip() == py.output.strip(), (
+        f"output mismatch\npython:\n{py.output!r}\nnative:\n{nat.output!r}"
+    )
 
 
 def assert_no_python_leak(result: ExecutionResult) -> None:

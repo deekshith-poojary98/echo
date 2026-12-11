@@ -1,0 +1,628 @@
+use crate::chunk::{builtin_from_name, decode, Chunk};
+use crate::value::{
+    add, compare, div_trunc, equals, modulo, mul, neg, sub, Builtin, OrderingLike, Value,
+};
+use std::collections::HashMap;
+use std::rc::Rc;
+
+const OP_LOAD_CONST: u8 = 0x01;
+const OP_LOAD_LOCAL: u8 = 0x02;
+const OP_STORE_LOCAL: u8 = 0x03;
+const OP_POP: u8 = 0x04;
+const OP_DUP: u8 = 0x05;
+const OP_ADD: u8 = 0x10;
+const OP_SUB: u8 = 0x11;
+const OP_MUL: u8 = 0x12;
+const OP_DIV: u8 = 0x13;
+const OP_MOD: u8 = 0x14;
+const OP_NEG: u8 = 0x15;
+const OP_NOT: u8 = 0x16;
+const OP_EQ: u8 = 0x20;
+const OP_NE: u8 = 0x21;
+const OP_LT: u8 = 0x22;
+const OP_LE: u8 = 0x23;
+const OP_GT: u8 = 0x24;
+const OP_GE: u8 = 0x25;
+const OP_JUMP: u8 = 0x30;
+const OP_JUMP_IF_FALSE: u8 = 0x31;
+const OP_JUMP_IF_TRUE: u8 = 0x32;
+const OP_CALL: u8 = 0x40;
+const OP_RETURN: u8 = 0x41;
+const OP_CALL_KNOWN: u8 = 0x42;
+const OP_SAY: u8 = 0x50;
+const OP_MAKE_LIST: u8 = 0x60;
+const OP_MAKE_HASH: u8 = 0x61;
+const OP_INDEX_GET: u8 = 0x62;
+const OP_INDEX_SET: u8 = 0x63;
+const OP_LEN: u8 = 0x64;
+const OP_TO_STR: u8 = 0x65;
+const OP_GET_GLOBAL: u8 = 0x70;
+const OP_SET_GLOBAL: u8 = 0x71;
+const OP_LOAD_BUILTIN: u8 = 0x72;
+const OP_ABORT: u8 = 0x7F;
+
+#[derive(Debug)]
+pub struct VmError {
+    pub message: String,
+    pub line: u32,
+}
+
+impl std::fmt::Display for VmError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{} (line {})", self.message, self.line)
+    }
+}
+
+impl std::error::Error for VmError {}
+
+pub type VmResult = Result<i32, VmError>;
+
+#[derive(Clone, Copy)]
+struct Frame {
+    func_index: u32,
+    ip: u32,
+    bp: u32,
+    return_stack: u32,
+}
+
+#[derive(Clone, Copy)]
+struct FuncMeta {
+    arity: u16,
+    local_count: u16,
+    code_offset: u32,
+    code_end: u32,
+}
+
+pub struct Vm {
+    pub output: String,
+    /// When true, `say` only appends to `output` (no stdout). Used by tests.
+    pub quiet: bool,
+}
+
+impl Default for Vm {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Vm {
+    pub fn new() -> Self {
+        Self {
+            output: String::new(),
+            quiet: false,
+        }
+    }
+
+    pub fn execute_bytes(&mut self, bytes: &[u8]) -> VmResult {
+        let chunk = decode(bytes).map_err(|e| VmError {
+            message: e.0,
+            line: 1,
+        })?;
+        self.execute(chunk)
+    }
+
+    pub fn execute(&mut self, mut chunk: Chunk) -> VmResult {
+        if chunk.functions.is_empty() {
+            return Err(VmError {
+                message: "chunk has no functions".into(),
+                line: 1,
+            });
+        }
+        let metas: Vec<FuncMeta> = chunk
+            .functions
+            .iter()
+            .map(|f| FuncMeta {
+                arity: f.arity,
+                local_count: f.local_count,
+                code_offset: f.code_offset,
+                code_end: f.code_offset + f.code_len,
+            })
+            .collect();
+        let main_index = chunk
+            .functions
+            .iter()
+            .position(|f| f.name == "<main>")
+            .unwrap_or(chunk.functions.len() - 1);
+        let main = metas[main_index];
+
+        // Flat stack buffer + sp. Locals live at [bp .. bp+local_count).
+        let mut stack = vec![Value::Null; 1 << 22];
+        let mut sp: usize = main.local_count as usize;
+        let mut frames = Vec::with_capacity(4096);
+        frames.push(Frame {
+            func_index: main_index as u32,
+            ip: main.code_offset,
+            bp: 0,
+            return_stack: 0,
+        });
+        let mut globals: HashMap<String, Value> = HashMap::new();
+        // Split heap so we can mutate it while reading code/consts/lines.
+        let mut heap = std::mem::take(&mut chunk.heap);
+        let code = chunk.code.as_slice();
+        let consts = chunk.consts.as_slice();
+        let lines = chunk.lines.as_slice();
+        let functions = chunk.functions.as_slice();
+
+        let mut ip = main.code_offset as usize;
+        let mut bp: usize = 0;
+        let mut func_end = main.code_end as usize;
+        let mut frame_idx = 0usize;
+
+        loop {
+            if ip >= func_end || ip >= code.len() {
+                return Err(VmError {
+                    message: "ip out of range".into(),
+                    line: line_at(lines, ip),
+                });
+            }
+            let op = unsafe { *code.get_unchecked(ip) };
+            let op_ip = ip;
+            ip += 1;
+
+            match op {
+                0x00 => {}
+                OP_LOAD_CONST => {
+                    let idx = read_u32_fast(code, &mut ip) as usize;
+                    stack[sp] = unsafe { *consts.get_unchecked(idx) };
+                    sp += 1;
+                }
+                OP_LOAD_LOCAL => {
+                    let slot = read_u16_fast(code, &mut ip) as usize;
+                    stack[sp] = unsafe { *stack.get_unchecked(bp + slot) };
+                    sp += 1;
+                }
+                OP_STORE_LOCAL => {
+                    let slot = read_u16_fast(code, &mut ip) as usize;
+                    sp -= 1;
+                    unsafe {
+                        *stack.get_unchecked_mut(bp + slot) = *stack.get_unchecked(sp);
+                    }
+                }
+                OP_POP => {
+                    sp -= 1;
+                }
+                OP_DUP => {
+                    stack[sp] = unsafe { *stack.get_unchecked(sp - 1) };
+                    sp += 1;
+                }
+                OP_ADD => {
+                    sp -= 1;
+                    let b = unsafe { *stack.get_unchecked(sp) };
+                    sp -= 1;
+                    let a = unsafe { *stack.get_unchecked(sp) };
+                    let r = match (a, b) {
+                        (Value::Int(x), Value::Int(y)) => match x.checked_add(y) {
+                            Some(v) => Value::Int(v),
+                            None => Value::Float(x as f64 + y as f64),
+                        },
+                        _ => add(a, b, &mut heap).map_err(|m| e(&m, lines, op_ip))?,
+                    };
+                    stack[sp] = r;
+                    sp += 1;
+                }
+                OP_SUB => {
+                    sp -= 1;
+                    let b = unsafe { *stack.get_unchecked(sp) };
+                    sp -= 1;
+                    let a = unsafe { *stack.get_unchecked(sp) };
+                    let r = match (a, b) {
+                        (Value::Int(x), Value::Int(y)) => match x.checked_sub(y) {
+                            Some(v) => Value::Int(v),
+                            None => Value::Float(x as f64 - y as f64),
+                        },
+                        _ => sub(a, b).map_err(|m| e(&m, lines, op_ip))?,
+                    };
+                    stack[sp] = r;
+                    sp += 1;
+                }
+                OP_MUL => {
+                    sp -= 1;
+                    let b = unsafe { *stack.get_unchecked(sp) };
+                    sp -= 1;
+                    let a = unsafe { *stack.get_unchecked(sp) };
+                    let r = match (a, b) {
+                        (Value::Int(x), Value::Int(y)) => match x.checked_mul(y) {
+                            Some(v) => Value::Int(v),
+                            None => Value::Float(x as f64 * y as f64),
+                        },
+                        _ => mul(a, b).map_err(|m| e(&m, lines, op_ip))?,
+                    };
+                    stack[sp] = r;
+                    sp += 1;
+                }
+                OP_DIV => {
+                    sp -= 1;
+                    let b = unsafe { *stack.get_unchecked(sp) };
+                    sp -= 1;
+                    let a = unsafe { *stack.get_unchecked(sp) };
+                    let r = match (a, b) {
+                        (Value::Int(x), Value::Int(y)) if y != 0 => Value::Int(x / y),
+                        _ => div_trunc(a, b).map_err(|m| e(&m, lines, op_ip))?,
+                    };
+                    stack[sp] = r;
+                    sp += 1;
+                }
+                OP_MOD => {
+                    sp -= 1;
+                    let b = unsafe { *stack.get_unchecked(sp) };
+                    sp -= 1;
+                    let a = unsafe { *stack.get_unchecked(sp) };
+                    let r = match (a, b) {
+                        (Value::Int(x), Value::Int(y)) if y != 0 => Value::Int(x % y),
+                        _ => modulo(a, b).map_err(|m| e(&m, lines, op_ip))?,
+                    };
+                    stack[sp] = r;
+                    sp += 1;
+                }
+                OP_NEG => {
+                    sp -= 1;
+                    let a = unsafe { *stack.get_unchecked(sp) };
+                    stack[sp] = match a {
+                        Value::Int(x) => Value::Int(-x),
+                        _ => neg(a).map_err(|m| e(&m, lines, op_ip))?,
+                    };
+                    sp += 1;
+                }
+                OP_NOT => {
+                    sp -= 1;
+                    let a = unsafe { *stack.get_unchecked(sp) };
+                    stack[sp] = Value::Bool(!fast_truthy(a, &heap));
+                    sp += 1;
+                }
+                OP_EQ | OP_NE | OP_LT | OP_LE | OP_GT | OP_GE => {
+                    sp -= 1;
+                    let b = unsafe { *stack.get_unchecked(sp) };
+                    sp -= 1;
+                    let a = unsafe { *stack.get_unchecked(sp) };
+                    let result = match (op, a, b) {
+                        (OP_EQ, Value::Int(x), Value::Int(y)) => x == y,
+                        (OP_NE, Value::Int(x), Value::Int(y)) => x != y,
+                        (OP_LT, Value::Int(x), Value::Int(y)) => x < y,
+                        (OP_LE, Value::Int(x), Value::Int(y)) => x <= y,
+                        (OP_GT, Value::Int(x), Value::Int(y)) => x > y,
+                        (OP_GE, Value::Int(x), Value::Int(y)) => x >= y,
+                        (OP_EQ, _, _) => equals(a, b, &heap),
+                        (OP_NE, _, _) => !equals(a, b, &heap),
+                        _ => {
+                            let ord = compare(a, b, &heap).map_err(|m| e(&m, lines, op_ip))?;
+                            matches!(
+                                (op, ord),
+                                (OP_LT, OrderingLike::Less)
+                                    | (OP_LE, OrderingLike::Less | OrderingLike::Equal)
+                                    | (OP_GT, OrderingLike::Greater)
+                                    | (OP_GE, OrderingLike::Greater | OrderingLike::Equal)
+                            )
+                        }
+                    };
+                    stack[sp] = Value::Bool(result);
+                    sp += 1;
+                }
+                OP_JUMP => {
+                    let rel = read_i32_fast(code, &mut ip);
+                    ip = (ip as i32 + rel) as usize;
+                }
+                OP_JUMP_IF_FALSE => {
+                    let rel = read_i32_fast(code, &mut ip);
+                    sp -= 1;
+                    let cond = unsafe { *stack.get_unchecked(sp) };
+                    if !fast_truthy(cond, &heap) {
+                        ip = (ip as i32 + rel) as usize;
+                    }
+                }
+                OP_JUMP_IF_TRUE => {
+                    let rel = read_i32_fast(code, &mut ip);
+                    sp -= 1;
+                    let cond = unsafe { *stack.get_unchecked(sp) };
+                    if fast_truthy(cond, &heap) {
+                        ip = (ip as i32 + rel) as usize;
+                    }
+                }
+                OP_CALL_KNOWN => {
+                    let arity = read_u16_fast(code, &mut ip) as usize;
+                    let idx = read_u32_fast(code, &mut ip) as usize;
+                    let f = unsafe { *metas.get_unchecked(idx) };
+                    debug_assert_eq!(arity, f.arity as usize);
+                    if frames.len() > 250_000 {
+                        return Err(e("Call stack nested too deeply", lines, op_ip));
+                    }
+                    frames[frame_idx].ip = ip as u32;
+                    let bp_new = (sp - arity) as u32;
+                    let need = f.local_count as usize;
+                    if need > arity {
+                        sp += need - arity;
+                    }
+                    frames.push(Frame {
+                        func_index: idx as u32,
+                        ip: f.code_offset,
+                        bp: bp_new,
+                        return_stack: bp_new,
+                    });
+                    frame_idx = frames.len() - 1;
+                    ip = f.code_offset as usize;
+                    bp = bp_new as usize;
+                    func_end = f.code_end as usize;
+                }
+                OP_CALL => {
+                    let arity = read_u16_fast(code, &mut ip) as usize;
+                    sp -= 1;
+                    let callee = unsafe { *stack.get_unchecked(sp) };
+                    match callee {
+                        Value::Function(idx) => {
+                            let f = unsafe { *metas.get_unchecked(idx as usize) };
+                            if arity != f.arity as usize {
+                                return Err(e(
+                                    &format!("expected {} args, got {arity}", f.arity),
+                                    lines,
+                                    op_ip,
+                                ));
+                            }
+                            if frames.len() > 250_000 {
+                                return Err(e("Call stack nested too deeply", lines, op_ip));
+                            }
+                            let bp_new = (sp - arity) as u32;
+                            let need = f.local_count as usize;
+                            if need > arity {
+                                sp += need - arity;
+                            }
+                            frames[frame_idx].ip = ip as u32;
+                            frames.push(Frame {
+                                func_index: idx,
+                                ip: f.code_offset,
+                                bp: bp_new,
+                                return_stack: bp_new,
+                            });
+                            frame_idx = frames.len() - 1;
+                            ip = f.code_offset as usize;
+                            bp = bp_new as usize;
+                            func_end = f.code_end as usize;
+                        }
+                        Value::Builtin(Builtin::Say) => {
+                            let start = sp - arity;
+                            let args = stack[start..sp].to_vec();
+                            sp = start;
+                            self.say_values(&args, &heap);
+                            stack[sp] = Value::Null;
+                            sp += 1;
+                        }
+                        _ => return Err(e("callee is not a function", lines, op_ip)),
+                    }
+                }
+                OP_RETURN => {
+                    let value = if sp > bp {
+                        sp -= 1;
+                        unsafe { *stack.get_unchecked(sp) }
+                    } else {
+                        Value::Null
+                    };
+                    let finished = frames.pop().unwrap();
+                    if frames.is_empty() {
+                        return Ok(0);
+                    }
+                    frame_idx = frames.len() - 1;
+                    let caller = frames[frame_idx];
+                    ip = caller.ip as usize;
+                    bp = caller.bp as usize;
+                    func_end = metas[caller.func_index as usize].code_end as usize;
+                    sp = finished.return_stack as usize;
+                    stack[sp] = value;
+                    sp += 1;
+                }
+                OP_SAY => {
+                    let arity = read_u16_fast(code, &mut ip) as usize;
+                    let start = sp - arity;
+                    let args = stack[start..sp].to_vec();
+                    sp = start;
+                    self.say_values(&args, &heap);
+                    stack[sp] = Value::Null;
+                    sp += 1;
+                }
+                OP_MAKE_LIST => {
+                    let n = read_u16_fast(code, &mut ip) as usize;
+                    let start = sp - n;
+                    let elems = stack[start..sp].to_vec();
+                    sp = start;
+                    stack[sp] = heap.alloc_list(elems);
+                    sp += 1;
+                }
+                OP_MAKE_HASH => {
+                    let n = read_u16_fast(code, &mut ip) as usize;
+                    let start = sp - n * 2;
+                    let vals = stack[start..sp].to_vec();
+                    sp = start;
+                    let mut pairs = Vec::with_capacity(n);
+                    for pair in vals.chunks(2) {
+                        let key = match pair[0] {
+                            Value::Str(id) => Rc::<str>::from(heap.str(id)),
+                            other => Rc::<str>::from(other.display(&heap)),
+                        };
+                        pairs.push((key, pair[1]));
+                    }
+                    stack[sp] = heap.alloc_hash(pairs);
+                    sp += 1;
+                }
+                OP_INDEX_GET => {
+                    sp -= 1;
+                    let idx = unsafe { *stack.get_unchecked(sp) };
+                    sp -= 1;
+                    let obj = unsafe { *stack.get_unchecked(sp) };
+                    let v = match obj {
+                        Value::List(id) => {
+                            let i = idx.as_index().map_err(|m| e(&m, lines, op_ip))?;
+                            heap.list(id)
+                                .borrow()
+                                .get(i)
+                                .copied()
+                                .ok_or_else(|| e("list index out of range", lines, op_ip))?
+                        }
+                        Value::Hash(id) => {
+                            let key = match idx {
+                                Value::Str(sid) => heap.str(sid).to_string(),
+                                other => other.display(&heap),
+                            };
+                            heap.hash(id)
+                                .borrow()
+                                .iter()
+                                .find(|(k, _)| k.as_ref() == key)
+                                .map(|(_, v)| *v)
+                                .unwrap_or(Value::Null)
+                        }
+                        Value::Str(id) => {
+                            let i = idx.as_index().map_err(|m| e(&m, lines, op_ip))?;
+                            let ch = heap
+                                .str(id)
+                                .chars()
+                                .nth(i)
+                                .ok_or_else(|| e("string index out of range", lines, op_ip))?;
+                            heap.alloc_str(ch.to_string())
+                        }
+                        _ => return Err(e("value is not indexable", lines, op_ip)),
+                    };
+                    stack[sp] = v;
+                    sp += 1;
+                }
+                OP_INDEX_SET => {
+                    sp -= 1;
+                    let val = unsafe { *stack.get_unchecked(sp) };
+                    sp -= 1;
+                    let idx = unsafe { *stack.get_unchecked(sp) };
+                    sp -= 1;
+                    let obj = unsafe { *stack.get_unchecked(sp) };
+                    match obj {
+                        Value::List(id) => {
+                            let i = idx.as_index().map_err(|m| e(&m, lines, op_ip))?;
+                            {
+                                let mut xs = heap.list(id).borrow_mut();
+                                if i >= xs.len() {
+                                    return Err(e("list index out of range", lines, op_ip));
+                                }
+                                xs[i] = val;
+                            }
+                            stack[sp] = Value::List(id);
+                            sp += 1;
+                        }
+                        _ => return Err(e("index set requires list", lines, op_ip)),
+                    }
+                }
+                OP_LEN => {
+                    sp -= 1;
+                    let obj = unsafe { *stack.get_unchecked(sp) };
+                    let n = match obj {
+                        Value::List(id) => heap.list(id).borrow().len() as i64,
+                        Value::Str(id) => heap.str(id).chars().count() as i64,
+                        Value::Hash(id) => heap.hash(id).borrow().len() as i64,
+                        _ => return Err(e("len() requires list/str/hash", lines, op_ip)),
+                    };
+                    stack[sp] = Value::Int(n);
+                    sp += 1;
+                }
+                OP_TO_STR => {
+                    sp -= 1;
+                    let obj = unsafe { *stack.get_unchecked(sp) };
+                    let text = obj.display(&heap);
+                    stack[sp] = heap.alloc_str(text);
+                    sp += 1;
+                }
+                OP_GET_GLOBAL => {
+                    let idx = read_u32_fast(code, &mut ip) as usize;
+                    let name = match consts[idx] {
+                        Value::Str(id) => heap.str(id).to_string(),
+                        _ => return Err(e("global name const", lines, op_ip)),
+                    };
+                    let v = if let Some(v) = globals.get(&name) {
+                        *v
+                    } else if let Some(b) = builtin_from_name(&name) {
+                        Value::Builtin(b)
+                    } else if let Some(fi) = functions.iter().position(|f| f.name == name) {
+                        Value::Function(fi as u32)
+                    } else {
+                        return Err(e(&format!("undefined name '{name}'"), lines, op_ip));
+                    };
+                    stack[sp] = v;
+                    sp += 1;
+                }
+                OP_SET_GLOBAL => {
+                    let idx = read_u32_fast(code, &mut ip) as usize;
+                    let name = match consts[idx] {
+                        Value::Str(id) => heap.str(id).to_string(),
+                        _ => return Err(e("global name const", lines, op_ip)),
+                    };
+                    sp -= 1;
+                    let v = unsafe { *stack.get_unchecked(sp) };
+                    globals.insert(name, v);
+                }
+                OP_LOAD_BUILTIN => {
+                    let idx = read_u32_fast(code, &mut ip) as usize;
+                    let name = match consts[idx] {
+                        Value::Str(id) => heap.str(id),
+                        _ => return Err(e("builtin name const", lines, op_ip)),
+                    };
+                    let b = builtin_from_name(name).ok_or_else(|| e("unknown builtin", lines, op_ip))?;
+                    stack[sp] = Value::Builtin(b);
+                    sp += 1;
+                }
+                OP_ABORT => {
+                    sp -= 1;
+                    let msg = unsafe { *stack.get_unchecked(sp) };
+                    return Err(e(&msg.display(&heap), lines, op_ip));
+                }
+                other => {
+                    return Err(e(&format!("unknown opcode {other:#x}"), lines, op_ip));
+                }
+            }
+        }
+    }
+
+    fn say_values(&mut self, args: &[Value], heap: &crate::value::Heap) {
+        let text = args
+            .iter()
+            .map(|v| v.display(heap))
+            .collect::<Vec<_>>()
+            .join(" ");
+        self.output.push_str(&text);
+        self.output.push('\n');
+        if !self.quiet {
+            println!("{text}");
+        }
+    }
+}
+
+#[inline(always)]
+fn fast_truthy(v: Value, heap: &crate::value::Heap) -> bool {
+    match v {
+        Value::Bool(b) => b,
+        Value::Int(0) => false,
+        Value::Int(_) => true,
+        Value::Null => false,
+        other => other.is_truthy(heap),
+    }
+}
+
+fn e(message: &str, lines: &[u32], ip: usize) -> VmError {
+    VmError {
+        message: message.to_string(),
+        line: line_at(lines, ip),
+    }
+}
+
+fn line_at(lines: &[u32], ip: usize) -> u32 {
+    lines.get(ip).copied().unwrap_or(1)
+}
+
+#[inline(always)]
+fn read_u16_fast(code: &[u8], ip: &mut usize) -> u16 {
+    let v = u16::from_le_bytes([code[*ip], code[*ip + 1]]);
+    *ip += 2;
+    v
+}
+
+#[inline(always)]
+fn read_u32_fast(code: &[u8], ip: &mut usize) -> u32 {
+    let v = u32::from_le_bytes([code[*ip], code[*ip + 1], code[*ip + 2], code[*ip + 3]]);
+    *ip += 4;
+    v
+}
+
+#[inline(always)]
+fn read_i32_fast(code: &[u8], ip: &mut usize) -> i32 {
+    read_u32_fast(code, ip) as i32
+}

@@ -112,7 +112,7 @@ Distinctive on purpose:
 | REPL | Ecosystem | Supported (0.5.0) | Tooling | Done |
 | Playground | Ecosystem | Partial (browser host; no files/argv) | Tooling | Done enough |
 | Compiler / native exe | Runtime | Missing | Don't touch | Not now |
-| Bytecode / VM | Runtime | Missing | Don't touch | Not now |
+| Bytecode / VM | Runtime | Partial (`--runtime native`, **3.0.0**) | Tooling | 3.0.x |
 | JIT | Runtime | Missing | Don't touch | Not now |
 | Concurrency / async | Runtime | Missing | Don't touch | Not now |
 | Generics | Runtime | Missing | Don't touch | Not now |

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "echolang"
-version = "2.3.0"
+version = "3.0.0"
 description = "Echo programming language interpreter"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -24,7 +24,8 @@ Homepage = "https://deekshith-poojary98.github.io/echo/index.html"
 Repository = "https://github.com/deekshith-poojary98/echo"
 
 [project.optional-dependencies]
-dev = ["pytest>=8.0"]
+dev = ["pytest>=8.0", "maturin>=1.7"]
+native = ["maturin>=1.7"]
 
 [project.scripts]
 echo = "echo.cli.main:main"
@@ -44,3 +45,11 @@ echo = ["std/**/*.echo"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src", "tests"]
+markers = [
+  "native: tests that require the echo_vm Rust extension (maturin develop)",
+]
+
+[tool.maturin]
+manifest-path = "crates/echo-vm/Cargo.toml"
+module-name = "echo_vm"
+features = ["python"]

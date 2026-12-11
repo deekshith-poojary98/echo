@@ -1,0 +1,22 @@
+[package]
+name = "echo-vm"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Echo language bytecode virtual machine"
+
+[lib]
+name = "echo_vm"
+crate-type = ["cdylib", "rlib"]
+
+[[bin]]
+name = "echo-vm"
+path = "src/main.rs"
+required-features = []
+
+[dependencies]
+pyo3 = { version = "0.23", optional = true }
+
+[features]
+default = []
+python = ["dep:pyo3", "pyo3/extension-module"]

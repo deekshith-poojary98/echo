@@ -189,3 +189,7 @@ nice-to-have.md
 vision.md
 build.sh
 echo-language-report-*.md
+
+# Rust
+/target/
+**/Cargo.lock

@@ -12,7 +12,7 @@ elang file.echo --plain
 1. Lexer → tokens
 2. Parser → AST
 3. Analyzer → scopes / types / names
-4. Interpreter → run the AST
+4. Run: Python Interpreter (default) or native bytecode VM (`--runtime native`)
 
 ## CLI
 
@@ -20,7 +20,11 @@ elang file.echo --plain
 
 ```bash
 elang program.echo
+elang --runtime native program.echo
+elang --runtime python program.echo
 ```
+
+Default runtime is the Python tree-walker (`python`). `--runtime native` compiles the analyzed AST to bytecode and runs the Rust VM (**3.0.0**, experimental subset). Unsupported constructs abort with **E3901**. Build the extension with maturin — [native VM dev](/project/native-vm-dev).
 
 ### Plain output mode
 

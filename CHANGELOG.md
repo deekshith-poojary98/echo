@@ -1,5 +1,19 @@
 # Changelog
 
+## 3.0.0
+
+Native bytecode VM foundation (opt-in). Default runtime remains the Python tree-walker until language parity is green.
+
+Runtime:
+
+- Versioned Echo bytecode chunk format v1 (`docs/project/bytecode-vm.md`)
+- Python AST → bytecode compiler (`echo.runtime.compiler`) for a Level-1+ subset (functions, arithmetic, `if`/`while`/`for`/`foreach`, lists/hashes/index, string interpolation, `say`)
+- Rust stack VM (`crates/echo-vm`) with Copy tagged values + heap handles; PyO3 module `echo_vm`
+- Hot path: `CALL_KNOWN`, flat operand stack, local IP (native `fib(30)` and tight loops beat in-process CPython)
+- CLI: `elang --runtime native file.echo` (unsupported constructs fail with **E3901**, missing extension **E3900**)
+- Bench harness `tools/bench_vs_python.py`
+- Conformance gate: `pytest -m native` (python↔native parity + reject/abort/CLI smoke); rebuild with `maturin develop` before testing (`docs/project/native-vm-dev.md`)
+
 ## 2.3.0
 
 Learnability Next + polish (X8 / X3 / X1 / X2 / X4 / X6 / X7 / L5). X5 test DSL stays held.
