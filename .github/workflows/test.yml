@@ -20,3 +20,4 @@ jobs:
         run: pip install -e ".[dev]"
       - name: Run tests
         run: pytest -q
+        # Native VM tests skip without echo_vm; see wheels.yml for maturin + pytest -m native

@@ -2,18 +2,18 @@
 
 ## 3.0.0
 
-Opt-in Rust bytecode VM that can run typical Echo programs (modules, classes, prelude/Host builtins). Default runtime remains the Python tree-walker until **3.1**. Published `echolang` wheels do not bundle `echo_vm` yet — build locally with maturin (`docs/project/native-vm-dev.md`).
+Rust bytecode VM via CLI **`--runtime auto` (default)** when `echo_vm` is installed: single-file programs run native; import graphs and native gaps fall back to the Python walker. Strict `--runtime native` / force `--runtime python` remain. REPL stays on the Python tree-walker. WASM stays held.
 
 Runtime:
 
 - Versioned Echo bytecode chunk format v1 (consts, functions, **class table**, code, lines) — `docs/project/bytecode-vm.md`
-- Python AST → bytecode compiler + **module linker** (`echo.runtime.compiler` / `linker`); CLI `elang --runtime native`
-- Rust stack VM (`crates/echo-vm` / `echo_vm`): tagged values, heap lists/hashes/strings/instances, `CALL_KNOWN`, `HOST_CALL` trampoline into Python Host/builtins
-- Control: `break` / `continue` / `fail`; collections including hash index set and `a[i] +=`
-- Modules: `import` / `export` via ModuleLoader → one linked chunk (local + `std/…`)
-- Classes: fields, methods/`this`, type methods, construction (`NEW` / `GET_FIELD` / `SET_FIELD`); `interface` / `implements` / `priv` → **E3901**
-- Hot path beats in-process CPython on `fib(30)` and tight loops (`tools/bench_vs_python.py`)
-- Gates: `pytest -m native`, `python tools/native_release_gate.py` (missing extension **E3900**)
+- Python AST → bytecode compiler + **module linker**; `HOST_CALL` trampoline into Python Host/builtins
+- Control: `break` / `continue` / `fail`; `switch` (literal + type arms; destructuring arms **E3901**)
+- Modules: `import` / `export` → one linked chunk (local + `std/…`)
+- Classes: fields, methods/`this`, type methods, construction; `interface` / `implements` / `priv` / lambdas → **E3901** (auto falls back to python)
+- Default `--runtime auto`: native when `echo_vm` present; on missing extension or **E3901**, fall back to python; say output goes through Python stdout
+- Optional PyPI wheel package **`echo-vm`** (`pip install "echolang[native]"` / CI `.github/workflows/wheels.yml`); local `maturin develop` still works
+- Gates: `pytest -m native`, `python tools/native_release_gate.py`
 
 ## 2.3.0
 

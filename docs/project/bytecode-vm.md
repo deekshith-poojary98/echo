@@ -1,6 +1,6 @@
 # Echo bytecode VM
 
-Status: **3.0.0 release surface**. Opt in with `elang --runtime native` (requires local `maturin develop`). Default runtime remains the Python tree-walker until **3.1**.
+Status: **3.0.0**. CLI default is `--runtime auto` (native for single-file when `echo_vm` is installed; import graphs and unsupported AST fall back to python). Strict: `--runtime native`. Force walker: `--runtime python`.
 
 ## Goal
 
@@ -128,21 +128,25 @@ Prelude / Host builtins: core set in Rust (`say`, `length`, `type`, coercions, l
 | Classes: fields, `this` methods, type methods, construction | yes |
 | Prelude / Host builtins | yes (Rust core + Python trampoline) |
 | `fail` | yes (`ABORT`) |
+| `switch` (literal + type arms) | yes |
+| `echo-vm` wheels / `echolang[native]` | yes (CI builds; publish on tag) |
 
 ## Unsupported (E3901 — must not silently run)
 
+Under `--runtime auto`, these fall back to the Python walker. Under `--runtime native`, they abort with **E3901**:
+
 - `interface` / `implements` / `priv`
-- `switch`, lambdas, destructuring patterns as statements
+- Lambdas
+- `switch` destructuring arms (list/hash patterns)
 - Class inheritance (language-held)
 
-Never produce wrong results for rejected AST — compile with **E3901**. Conformance: `pytest -m native` and `python tools/native_release_gate.py`.
+Never produce wrong results for rejected AST. Conformance: `pytest -m native` and `python tools/native_release_gate.py`.
 
-## Series
+## Held beyond 3.0.0
 
-| Slice | Scope |
-| --- | --- |
-| 3.0.0 | Opt-in native VM: modules, classes, builtins trampoline, conformance gate |
-| 3.1 | Default to native when remaining gaps closed; maturin wheels; optional WASM |
+- WASM target
+- Native REPL
+- JIT
 
 ## Bench status (local)
 
@@ -150,6 +154,3 @@ Harness: `tools/bench_vs_python.py`.
 
 - Recursive `fib(30)`: native **beats** in-process CPython (~0.7× wall after `CALL_KNOWN` + local-IP loop).
 - Tight `for` sum (~1e7): native **beats** in-process CPython (~0.5×).
-- Both crush the Python tree-walker by large factors.
-
-Default `elang` remains `--runtime python` until **3.1**.

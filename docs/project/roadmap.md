@@ -9,7 +9,7 @@ Already in the language or CLI:
 - File modules: `import` / `export` (v0.3); nested / relative paths (**2.0.0**); cycle / resolver diagnostics polish (**2.0.1**); `std/…` install-tree path (**2.0.2**); std peels through `std/re` / `std/time` (**2.0.3**–**2.0.6**); prelude policy / `--require-std` (**2.0.7**; later default); docs / examples / playground (**2.0.8**); series close (**2.0.9**)
 - Learnability polish: diagnostics + REPL + smaller default prelude; think-aloud protocol for lessons 1–4 ([protocol](/project/think-aloud-lessons-1-4))
 - Learnability Next (**2.3.0**): `elang new`, `a[i] +=`, `if` expr, local inference, optional `;`, `--level 1..4`, profile notes, LSP completion + signature help, `fmt --diff` / `--write` (test DSL still held)
-- Native VM (**3.0.0**): Rust bytecode VM + `--runtime native` with modules, classes, and Host builtin trampoline (Python walker still default; wheels / default-native in **3.1**)
+- Native VM (**3.0.0**): Rust bytecode VM default via `--runtime auto`, modules/classes/`switch`, Host trampoline, optional `echo-vm` wheels (`echolang[native]`)
 - REPL (`elang` with no file), `elang check`, `elang test`, `elang fmt`, `elang lint`, `elang builtins`, `elang std`, `elang lsp`, `elang ide`
 - Exact object types: `exact { ... }` (0.7.2)
 - Number literals `.5` / scientific form; multiline strings
@@ -26,16 +26,15 @@ Already in the language or CLI:
 
 ## Next
 
-**1.1.x**, **2.0.x**, and **2.1.x** are complete; **2.2.x** / learnability **2.3.0** shipped; **3.0.x** opens the native VM. Held work (package registry, full LSP-as-product, generics, …) stays in [Priority](/project/priority) until it is pulled into a series.
+**1.1.x**, **2.0.x**, and **2.1.x** are complete; **2.2.x** / learnability **2.3.0** shipped; **3.0.0** closes the native VM series (former 3.1 items folded in). Held work (package registry, full LSP-as-product, generics, WASM, …) stays in [Priority](/project/priority) until it is pulled into a series.
 
-### Open — 3.0.x native bytecode VM
+### Closed — 3.0.0 native bytecode VM
 
 | Version | Item | Status |
 | --- | --- | --- |
-| 3.0.0 | Opt-in native VM: modules, classes, builtins trampoline, conformance / release gate | shipping |
-| 3.1 | Default to native; maturin wheels; optional WASM; remaining E3901 gaps | open |
+| 3.0.0 | Native default (`auto`), modules/classes/`switch`, Host trampoline, `echo-vm` wheels CI, conformance gate | shipping |
 
-Details: [bytecode-vm](/project/bytecode-vm).
+Details: [bytecode-vm](/project/bytecode-vm). WASM / remaining E3901 (lambdas, interfaces, switch destructuring) stay held outside this close.
 
 ### Open — 2.2.x local tooling
 

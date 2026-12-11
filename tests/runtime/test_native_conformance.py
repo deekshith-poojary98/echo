@@ -279,6 +279,70 @@ say(i < nums.length());
 """,
     ),
     (
+        "switch_literal_else",
+        """
+x: int = 1;
+switch x {
+  0 { say("zero"); }
+  1 { say("one"); }
+  else { say("other"); }
+}
+x = 9;
+switch x {
+  0 { say("zero"); }
+  1 { say("one"); }
+  else { say("other"); }
+}
+""",
+    ),
+    (
+        "switch_soft_literal",
+        """
+x: int = 2;
+switch x {
+  0 { say("zero"); }
+  1 { say("one"); }
+  2 { say("two"); }
+  else { say("other"); }
+}
+""",
+    ),
+    (
+        "switch_bool_literals",
+        """
+flag: bool = false;
+switch flag {
+  true { say("yes"); }
+  false { say("no"); }
+}
+""",
+    ),
+    (
+        "switch_type_union",
+        """
+id: int | str = "x";
+switch id {
+  int n { say(n); }
+  str s { say(s); }
+}
+id = 7;
+switch id {
+  int n { say(n); }
+  str s { say(s); }
+}
+""",
+    ),
+    (
+        "switch_string_unescape",
+        r"""
+x: str = "a\tb";
+switch x {
+  "a\tb" { say("tab"); }
+  else { say("missed"); }
+}
+""",
+    ),
+    (
         "classes_point",
         """
 class Point {
@@ -319,13 +383,13 @@ interface Shape {
 
 
 @require_vm
-def test_native_rejects_switch():
+def test_native_rejects_switch_destructure():
     host = Host(require_std=True)
     source = """
-x = 1;
-switch x {
-  1 { say("one"); }
-  else { say("other"); }
+pair: list = [1, 2];
+switch pair {
+  [a: int, b: int] { say(a); }
+  else { say("no"); }
 }
 """
     tokens = Lexer().tokenize(source, filename="<t>")
@@ -333,8 +397,9 @@ switch x {
     SemanticAnalyzer().analyze(
         program, scope=SemanticAnalyzer.prelude_scope(program.location, host)
     )
-    with pytest.raises(NativeCompileError):
+    with pytest.raises(NativeCompileError) as exc:
         compile_program(program)
+    assert "destructuring" in str(exc.value).lower()
 
 
 @require_vm

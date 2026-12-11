@@ -37,6 +37,21 @@ fn execute_quiet(py: Python<'_>, chunk: &Bound<'_, PyBytes>) -> PyResult<(i32, S
     execute(py, chunk, true, None)
 }
 
+const MUTATING_HOST: &[&str] = &[
+    "push",
+    "empty",
+    "merge",
+    "insertAt",
+    "pull",
+    "removeValue",
+    "order",
+    "wipe",
+    "take",
+    "take_last",
+    "ensure",
+    "reverse",
+];
+
 fn call_python_host(
     py: Python<'_>,
     callable: &Bound<'_, PyAny>,
@@ -46,16 +61,54 @@ fn call_python_host(
 ) -> Result<Value, String> {
     let py_name = PyString::new(py, name);
     let py_args = PyList::empty(py);
-    for value in args {
+    for value in &args {
         let py_val =
-            value_to_py(py, value, heap).map_err(|e| format!("host arg marshalling: {e}"))?;
+            value_to_py(py, *value, heap).map_err(|e| format!("host arg marshalling: {e}"))?;
         py_args
             .append(py_val)
             .map_err(|e| format!("host arg marshalling: {e}"))?;
     }
     let result = callable
-        .call1((py_name, py_args))
+        .call1((py_name, &py_args))
         .map_err(|e| format!("host call failed: {e}"))?;
+
+    // Mutating builtins change the Python copy of lists/hashes — write back.
+    if MUTATING_HOST.contains(&name) {
+        if let Some(Value::List(id)) = args.first().copied() {
+            if let Ok(obj) = py_args.get_item(0) {
+                if let Ok(list) = obj.downcast::<PyList>() {
+                    let mut items = Vec::with_capacity(list.len());
+                    for item in list.iter() {
+                        items.push(
+                            py_to_value(py, &item, heap)
+                                .map_err(|e| format!("host mutate writeback: {e}"))?,
+                        );
+                    }
+                    *heap.list(id).borrow_mut() = items;
+                }
+            }
+        } else if let Some(Value::Hash(id)) = args.first().copied() {
+            if let Ok(obj) = py_args.get_item(0) {
+                if let Ok(dict) = obj.downcast::<PyDict>() {
+                    let mut pairs = Vec::with_capacity(dict.len());
+                    for (key_obj, val_obj) in dict.iter() {
+                        let key_str = if let Ok(s) = key_obj.downcast::<PyString>() {
+                            s.to_string()
+                        } else {
+                            return Err("host mutate writeback: hash key".into());
+                        };
+                        pairs.push((
+                            key_str.into(),
+                            py_to_value(py, &val_obj, heap)
+                                .map_err(|e| format!("host mutate writeback: {e}"))?,
+                        ));
+                    }
+                    *heap.hash(id).borrow_mut() = pairs;
+                }
+            }
+        }
+    }
+
     py_to_value(py, &result, heap).map_err(|e| format!("host return marshalling: {e}"))
 }
 
@@ -144,6 +197,6 @@ fn py_to_value(py: Python<'_>, obj: &Bound<'_, PyAny>, heap: &mut Heap) -> PyRes
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(execute, m)?)?;
     m.add_function(wrap_pyfunction!(execute_quiet, m)?)?;
-    m.add("__version__", "0.1.0")?;
+    m.add("__version__", "3.0.0")?;
     Ok(())
 }

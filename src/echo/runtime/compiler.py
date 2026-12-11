@@ -35,16 +35,24 @@ from echo.frontend.ast.nodes import (
     MemberCompoundAssignment,
     MemberExpression,
     Program,
+    HashPattern,
+    ListPattern,
+    LiteralPattern,
+    NamePattern,
     ReturnStatement,
     Statement,
     StringInterpolation,
     StringLiteralExpression,
+    SwitchArm,
+    SwitchStatement,
     TypeName,
+    TypePattern,
     UnaryExpression,
     VariableDeclaration,
     VariableExpression,
     WhileStatement,
 )
+from echo.runtime.values import unescape_string
 from echo.runtime.bytecode import (
     Chunk,
     ClassInfo,
@@ -495,6 +503,9 @@ class BytecodeCompiler:
         if isinstance(statement, ForeachStatement):
             self._compile_foreach(statement, locals_map)
             return
+        if isinstance(statement, SwitchStatement):
+            self._compile_switch(statement, locals_map)
+            return
         if isinstance(statement, ReturnStatement):
             if statement.value is None:
                 null_idx = self.chunk.add_const(None)
@@ -556,6 +567,94 @@ class BytecodeCompiler:
         raise NativeCompileError(
             f"not supported on native runtime: {type(statement).__name__}",
             statement.location,
+        )
+
+    def _compile_switch(self, statement: SwitchStatement, locals_map: dict[str, int]) -> None:
+        line = statement.location.line if statement.location else 1
+        self._compile_expression(statement.discriminant, locals_map)
+        disc_slot = self._local(locals_map, f"__switch_disc_{line}")
+        self.chunk.emit(Op.STORE_LOCAL, line)
+        self.chunk.emit_u16(disc_slot)
+        end_jumps: list[int] = []
+        for arm in statement.arms:
+            jump_fail: int | None = None
+            if arm.pattern is not None:
+                self._compile_switch_arm_test(arm, disc_slot, locals_map, line)
+                jump_fail = self.chunk.current()
+                self.chunk.emit(Op.JUMP_IF_FALSE, line)
+                self.chunk.emit_i32(0)
+                if isinstance(arm.pattern, TypePattern):
+                    if arm.pattern.binding is not None:
+                        bind_slot = self._local(locals_map, arm.pattern.binding)
+                        self.chunk.emit(Op.LOAD_LOCAL, line)
+                        self.chunk.emit_u16(disc_slot)
+                        self.chunk.emit(Op.STORE_LOCAL, line)
+                        self.chunk.emit_u16(bind_slot)
+            for child in arm.body:
+                self._compile_statement(child, locals_map)
+            jump_end = self.chunk.current()
+            self.chunk.emit(Op.JUMP, line)
+            self.chunk.emit_i32(0)
+            end_jumps.append(jump_end)
+            if jump_fail is not None:
+                next_arm = self.chunk.current()
+                self.chunk.patch_i32(jump_fail + 1, next_arm - (jump_fail + 5))
+        end_pos = self.chunk.current()
+        for jump in end_jumps:
+            self.chunk.patch_i32(jump + 1, end_pos - (jump + 5))
+
+    def _compile_switch_arm_test(
+        self,
+        arm: SwitchArm,
+        disc_slot: int,
+        locals_map: dict[str, int],
+        line: int,
+    ) -> None:
+        pattern = arm.pattern
+        if pattern is None:
+            return
+        if isinstance(pattern, LiteralPattern):
+            expected = pattern.value
+            if isinstance(expected, str):
+                expected = unescape_string(expected)
+            const_idx = self.chunk.add_const(expected)
+            self.chunk.emit(Op.LOAD_LOCAL, line)
+            self.chunk.emit_u16(disc_slot)
+            self.chunk.emit(Op.LOAD_CONST, line)
+            self.chunk.emit_u32(const_idx)
+            self.chunk.emit(Op.EQ, line)
+            return
+        if isinstance(pattern, TypePattern):
+            type_name = self._switch_type_pattern_name(pattern.type, pattern.location)
+            self.chunk.emit(Op.LOAD_LOCAL, line)
+            self.chunk.emit_u16(disc_slot)
+            builtin_idx = self.chunk.add_const("type")
+            self.chunk.emit(Op.HOST_CALL, line)
+            self.chunk.emit_u16(1)
+            self.chunk.emit_u32(builtin_idx)
+            name_idx = self.chunk.add_const(type_name)
+            self.chunk.emit(Op.LOAD_CONST, line)
+            self.chunk.emit_u32(name_idx)
+            self.chunk.emit(Op.EQ, line)
+            return
+        if isinstance(pattern, (ListPattern, HashPattern, NamePattern)):
+            raise NativeCompileError(
+                "switch destructuring patterns are not supported on native runtime yet",
+                pattern.location,
+            )
+        raise NativeCompileError(
+            f"unsupported switch pattern: {type(pattern).__name__}",
+            pattern.location,
+        )
+
+    def _switch_type_pattern_name(self, type_ann, location) -> str:
+        if isinstance(type_ann, TypeName):
+            return type_ann.name
+        if isinstance(type_ann, ClassType):
+            return type_ann.name
+        raise NativeCompileError(
+            "only plain type and class names are supported in native switch type arms",
+            location,
         )
 
     def _compile_fail(self, expression: CallExpression, locals_map: dict[str, int]) -> None:
@@ -748,7 +847,7 @@ class BytecodeCompiler:
             self.chunk.emit_u32(idx)
             return
         if isinstance(expression, StringLiteralExpression):
-            idx = self.chunk.add_const(expression.value)
+            idx = self.chunk.add_const(unescape_string(expression.value))
             self.chunk.emit(Op.LOAD_CONST, line)
             self.chunk.emit_u32(idx)
             return

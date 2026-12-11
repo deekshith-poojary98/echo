@@ -19,9 +19,18 @@ class NativeRuntimeUnavailable(EchoError):
     def __init__(self, detail: str) -> None:
         super().__init__(
             f"native runtime unavailable: {detail}",
-            help_text="Build crates/echo-vm (maturin develop) or use --runtime python.",
+            help_text="Install echo-vm (`pip install echo-vm` / maturin develop) or use --runtime python.",
             code="E3900",
         )
+
+
+def native_available() -> bool:
+    """True when the optional echo_vm extension can be imported."""
+    try:
+        import echo_vm  # noqa: F401
+    except ImportError:
+        return False
+    return True
 
 
 def _load_echo_vm():
@@ -30,6 +39,18 @@ def _load_echo_vm():
     except ImportError as exc:
         raise NativeRuntimeUnavailable(str(exc)) from exc
     return echo_vm
+
+
+def resolve_runtime(requested: str | None = None) -> str:
+    """Resolve CLI/runtime preference to ``native`` or ``python``.
+
+    ``None`` / ``\"auto\"`` prefers native when ``echo_vm`` is installed.
+    """
+    if requested in (None, "auto"):
+        return "native" if native_available() else "python"
+    if requested in ("native", "python"):
+        return requested
+    raise ValueError(f"unknown runtime {requested!r}")
 
 
 def compile_source(source: str, filename: str = "<input>", *, host: Host | None = None) -> bytes:
@@ -55,18 +76,18 @@ def run_native_source(
     chunk = compile_source(source, filename, host=effective_host)
     echo_vm = _load_echo_vm()
     try:
-        # quiet=True for tests/harness (capture buffer only); CLI prints live.
+        # Always quiet in Rust so say() goes through Python stdout (redirect_stdout works).
         code, output = echo_vm.execute(
             chunk,
-            quiet=capture,
+            quiet=True,
             host_call=make_host_call(effective_host),
         )
     except RuntimeError as exc:
         raise EchoRuntimeError(str(exc), code="E3902") from exc
-    if not capture and output:
-        # Non-capture path already printed inside the VM.
-        pass
-    return int(code), str(output)
+    text = str(output)
+    if not capture and text:
+        _emit_native_stdout(text)
+    return int(code), text
 
 
 def run_native_path(
@@ -82,12 +103,42 @@ def run_native_path(
     try:
         code, output = echo_vm.execute(
             chunk,
-            quiet=capture,
+            quiet=True,
             host_call=make_host_call(effective_host),
         )
     except RuntimeError as exc:
         raise EchoRuntimeError(str(exc), code="E3902") from exc
-    return int(code), str(output)
+    text = str(output)
+    if not capture and text:
+        _emit_native_stdout(text)
+    return int(code), text
+
+
+def _emit_native_stdout(text: str) -> None:
+    """Write VM captured output through Python stdout (honors redirect_stdout).
+
+    Matches ``echo_print`` surrogate handling so UTF-8 stdouts never leak
+    ``UnicodeEncodeError`` for env / path values.
+    """
+    import sys
+
+    stream = sys.stdout
+    try:
+        # Prefer print() like the tree-walker so TextIOWrapper strict UTF-8
+        # raises and we can backslash-escape unpaired surrogates.
+        if text.endswith("\n"):
+            print(text[:-1], file=stream)
+        else:
+            print(text, file=stream, end="")
+        stream.flush()
+    except UnicodeEncodeError:
+        encoding = getattr(stream, "encoding", None) or "utf-8"
+        safe = text.encode(encoding, errors="backslashreplace").decode(encoding, errors="replace")
+        if safe.endswith("\n"):
+            print(safe[:-1], file=stream)
+        else:
+            print(safe, file=stream, end="")
+        stream.flush()
 
 
 def run_native_program(program: Program, *, host: Host | None = None) -> tuple[int, str]:
@@ -106,6 +157,8 @@ __all__ = [
     "NativeCompileError",
     "NativeRuntimeUnavailable",
     "compile_source",
+    "native_available",
+    "resolve_runtime",
     "run_native_path",
     "run_native_program",
     "run_native_source",

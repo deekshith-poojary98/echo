@@ -4,10 +4,21 @@ build-backend = "maturin"
 
 [project]
 name = "echo-vm"
-version = "0.1.0"
-description = "Echo native bytecode VM"
+version = "3.0.0"
+description = "Echo language Rust bytecode VM (optional native runtime for echolang)"
 requires-python = ">=3.10"
+license = "MIT"
+classifiers = [
+  "Programming Language :: Rust",
+  "Programming Language :: Python :: Implementation :: CPython",
+  "Programming Language :: Python :: 3",
+]
+readme = "README.md"
+
+[project.urls]
+Repository = "https://github.com/deekshith-poojary98/echo"
 
 [tool.maturin]
+manifest-path = "Cargo.toml"
 module-name = "echo_vm"
 features = ["python"]

@@ -83,6 +83,12 @@ except ImportError:
     Panel = None
 
 
+def _resolve_run_runtime(runtime: str) -> str:
+    from echo.runtime.native import resolve_runtime
+
+    return resolve_runtime(runtime)
+
+
 def run_source(
     source: str,
     filename: str = "<input>",
@@ -92,8 +98,12 @@ def run_source(
     runtime: str = "python",
 ) -> int:
     host = host or Host()
-    if runtime == "native":
-        return _run_native_source(source, filename, plain=plain, host=host)
+    resolved = _resolve_run_runtime(runtime)
+    if resolved == "native":
+        code = _run_native_source(source, filename, plain=plain, host=host, strict=(runtime == "native"))
+        if code is not None:
+            return code
+        # auto: unsupported native surface → python fallback
     interpreter = Interpreter(host=host)
     try:
         tokens = Lexer().tokenize(source, filename=filename)
@@ -119,13 +129,24 @@ def _run_native_source(
     *,
     plain: bool,
     host: Host,
-) -> int:
-    from echo.runtime.native import run_native_source
+    strict: bool = True,
+) -> int | None:
+    """Run on native VM. Returns exit code, or None when auto should fall back to python."""
+    from echo.runtime.compiler import NativeCompileError
+    from echo.runtime.native import NativeRuntimeUnavailable, run_native_source
 
     try:
         code, _output = run_native_source(source, filename, host=host, capture=False)
         return code
+    except (NativeRuntimeUnavailable, NativeCompileError) as exc:
+        if not strict:
+            return None
+        _print_error(exc, source, plain)
+        return 1
     except EchoError as exc:
+        # auto: any native surface/runtime gap → python walker
+        if not strict:
+            return None
         _print_error(exc, source, plain)
         return 1
 
@@ -190,19 +211,43 @@ def run_file(
     if opened is None:
         return 1
     file_path, source = opened
-    if runtime == "native":
-        tokens = Lexer().tokenize(source, filename=str(file_path))
-        program = Parser(tokens).parse()
-        if _has_imports(program):
-            from echo.runtime.native import run_native_path
+    resolved = _resolve_run_runtime(runtime)
+    strict = runtime == "native"
+    if resolved == "native":
+        try:
+            tokens = Lexer().tokenize(source, filename=str(file_path))
+            program = Parser(tokens).parse()
+        except EchoError as exc:
+            _print_error(exc, _error_source(exc, source), plain)
+            return 1
+        # Under auto, import graphs stay on the Python walker until linker parity
+        # matches diamond/shared-init semantics. Explicit --runtime native still runs them.
+        use_native = strict or not _has_imports(program)
+        if use_native and _has_imports(program):
+            from echo.runtime.compiler import NativeCompileError
+            from echo.runtime.native import NativeRuntimeUnavailable, run_native_path
 
             try:
                 code, _output = run_native_path(file_path, host=host, capture=False)
+                return int(code)
+            except (NativeRuntimeUnavailable, NativeCompileError) as exc:
+                if strict:
+                    _print_error(exc, _error_source(exc, source), plain)
+                    return 1
             except EchoError as exc:
-                _print_error(exc, _error_source(exc, source), plain)
+                if strict:
+                    _print_error(exc, _error_source(exc, source), plain)
+                    return 1
+                # auto: fall through to python
+        elif use_native:
+            code = _run_native_source(
+                source, str(file_path), plain=plain, host=host, strict=strict
+            )
+            if code is not None:
+                return code
+            if strict:
                 return 1
-            return int(code)
-        return _run_native_source(source, str(file_path), plain=plain, host=host)
+            # auto: fall through to python
     interpreter = Interpreter(host=host)
     try:
         tokens = Lexer().tokenize(source, filename=str(file_path))
@@ -336,9 +381,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--plain", action="store_true", help="Disable Rich styling and use plain text output")
     parser.add_argument(
         "--runtime",
-        choices=("python", "native"),
-        default="python",
-        help="Execution engine (native = Rust bytecode VM; default python until parity)",
+        choices=("auto", "python", "native"),
+        default="auto",
+        help=(
+            "Execution engine: auto (CLI default) prefers native when echo_vm is installed "
+            "(single-file; import graphs and gaps fall back to python); "
+            "native is strict; python forces the tree-walker"
+        ),
     )
     _add_prelude_policy_args(parser)
     _add_level_arg(parser)
@@ -363,8 +412,13 @@ def main(argv: list[str] | None = None) -> int:
     host = _host_from_args(args, program_args=program_args)
     if not args.source:
         if args.runtime == "native":
-            _print_plain_error("Error", "native runtime REPL is not supported yet; pass a file", args.plain)
+            _print_plain_error(
+                "Error",
+                "native runtime REPL is not supported yet; pass a file or use --runtime python",
+                args.plain,
+            )
             return 1
+        # auto / python → tree-walker REPL
         return run_repl(plain=args.plain, host=host)
     return run_file(args.source, plain=args.plain, host=host, runtime=args.runtime)
 

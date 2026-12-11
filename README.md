@@ -65,17 +65,21 @@ pip install .
 elang path/to/file.echo
 ```
 
-### Optional native runtime (3.0)
+### Native runtime (3.0)
 
-Default execution is the Python tree-walker. For the Rust bytecode VM (faster hot loops; modules/classes/builtins supported):
+CLI file runs default to **`--runtime auto`**: single-file programs use the Rust VM when `echo_vm` is installed; import graphs and native gaps fall back to the Python walker.
 
 ```bash
-pip install -e ".[dev]"   # includes maturin
+pip install "echolang[native]"   # echolang + echo-vm wheel when published
+# from a clone:
+pip install -e ".[dev]"
 maturin develop -m crates/echo-vm/Cargo.toml --features python --release
-elang --runtime native path/to/file.echo
+elang path/to/file.echo                 # auto
+elang --runtime python path/to/file.echo
+elang --runtime native path/to/file.echo  # strict
 ```
 
-See [docs/project/native-vm-dev.md](docs/project/native-vm-dev.md). Platform wheels for `echo_vm` wait for **3.1**.
+See [docs/project/native-vm-dev.md](docs/project/native-vm-dev.md).
 
 ## Layout
 

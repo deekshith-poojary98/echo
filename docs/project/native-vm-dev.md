@@ -15,10 +15,14 @@ python -m venv .venv
 source .venv/bin/activate
 pip install -e ".[dev]"
 maturin develop -m crates/echo-vm/Cargo.toml --features python --release
+elang path/to/file.echo                 # --runtime auto (default)
 elang --runtime native path/to/file.echo
+elang --runtime python path/to/file.echo
 ```
 
-Without the extension, `--runtime native` exits with **E3900**.
+Without the extension, `--runtime auto` uses python; `--runtime native` exits with **E3900**. Under `auto`, multi-file `import` graphs also use python (linker parity still growing); pass `--runtime native` to force the linked VM path.
+
+PyPI: install wheels with `pip install echo-vm` or `pip install "echolang[native]"` when published (CI: `.github/workflows/wheels.yml`).
 
 ## Testing (required after VM changes)
 

@@ -1297,7 +1297,7 @@ Do not move global holds into a new series without an explicit series start. **0
 | Stable release | implemented (**1.0.0**) |
 | Generics | held |
 | Async | held |
-| VM / JIT | **3.0.0** shipping (opt-in native: modules/classes/builtins); default-native + wheels **3.1**; JIT still held |
+| VM / JIT | **3.0.0** shipping (auto native + wheels CI + modules/classes/switch); WASM / JIT / native REPL held |
 | Packages / path resolution + std modules | **2.0.x** complete; registry still held |
 | YAML + LSP stub + std maturity | **2.1.x** complete |
 | `try` / `catch` | held |
