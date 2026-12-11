@@ -384,7 +384,9 @@ class Parser:
     def parse_return(self) -> ReturnStatement:
         token = self._expect(TokenType.RETURN, "return")
         value = None
-        if not self._check(TokenType.SEMICOLON):
+        # Optional `;` (newline / `}` / EOF) must end a bare `return`. Otherwise
+        # `return\nsay("x")` parsed `say("x")` as the return value and ran it.
+        if not self._check(TokenType.SEMICOLON) and not self._asi_inserts_semicolon():
             value = self.parse_expression()
         self._expect(TokenType.SEMICOLON, ";")
         return ReturnStatement(token.location, value)
@@ -1532,15 +1534,20 @@ class Parser:
             return True
         return False
 
+    def _asi_inserts_semicolon(self) -> bool:
+        """True when `;` may be omitted: at `}` / EOF, or the next token is on a new line."""
+        token = self._peek()
+        if token.type in (TokenType.RIGHT_BRACE, TokenType.EOF):
+            return True
+        prev = self._previous_non_comment()
+        return prev is not None and token.line > prev.line
+
     def _expect_semicolon(self) -> Token | None:
         """Require `;`, or accept ASI when a newline ended the statement / at `}` / EOF."""
         token = self._peek()
         if token.type == TokenType.SEMICOLON:
             return self._advance()
-        if token.type in (TokenType.RIGHT_BRACE, TokenType.EOF):
-            return None
-        prev = self._previous_non_comment()
-        if prev is not None and token.line > prev.line:
+        if self._asi_inserts_semicolon():
             return None
         help_text = "You may be missing a semicolon ';' at the end of the previous statement."
         if token.type == TokenType.EOF:

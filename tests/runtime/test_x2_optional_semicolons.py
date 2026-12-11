@@ -39,3 +39,68 @@ say(f())
     )
     assert result.exit_code == 0, result.output
     assert result.output.strip() == "7"
+
+
+def test_bare_return_before_closing_brace():
+    result = run_echo(
+        """
+fn f() -> void {
+    return
+}
+f()
+say("ok")
+"""
+    )
+    assert result.exit_code == 0, result.output
+    assert result.output.strip() == "ok"
+    assert_no_python_leak(result)
+
+
+def test_bare_return_in_if_before_closing_brace():
+    result = run_echo(
+        """
+fn f() -> void {
+    if true {
+        return
+    }
+    say("no")
+}
+f()
+say("after")
+"""
+    )
+    assert result.exit_code == 0, result.output
+    assert result.output.strip() == "after"
+    assert_no_python_leak(result)
+
+
+def test_newline_after_return_does_not_consume_next_statement():
+    result = run_echo(
+        """
+fn f() -> void {
+    return
+    say("should not print")
+}
+f()
+say("after")
+"""
+    )
+    assert result.exit_code == 0, result.output
+    assert result.output.strip() == "after"
+    assert "should not print" not in result.output
+    assert_no_python_leak(result)
+
+
+def test_return_value_on_same_line_still_binds():
+    result = run_echo(
+        """
+fn f() -> int {
+    return 1 +
+        2
+}
+say(f())
+"""
+    )
+    assert result.exit_code == 0, result.output
+    assert result.output.strip() == "3"
+    assert_no_python_leak(result)
