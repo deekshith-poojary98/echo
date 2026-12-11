@@ -5,11 +5,25 @@ from __future__ import annotations
 import struct
 from dataclasses import dataclass, field
 from enum import IntEnum
+from pathlib import Path
 from typing import Any
 
 
 MAGIC = b"ECHO"
 VERSION = 1
+
+
+def export_global(module_key: str, name: str) -> str:
+    return f"{module_key}::{name}"
+
+
+def module_init_name(module_key: str) -> str:
+    safe = module_key.replace("/", "_").replace(":", "_").replace(".", "_")
+    return f"__init__{safe}"
+
+
+def module_key_for(path: Path) -> str:
+    return path.as_posix()
 
 
 class Op(IntEnum):
@@ -48,6 +62,10 @@ class Op(IntEnum):
     GET_GLOBAL = 0x70
     SET_GLOBAL = 0x71
     LOAD_BUILTIN = 0x72
+    HOST_CALL = 0x73  # u16 arity + u32 name const — trampoline to Python Host/builtins
+    NEW = 0x80  # u32 class_id — pops field_count values (declaration order), pushes instance
+    GET_FIELD = 0x81  # u32 field name const
+    SET_FIELD = 0x82  # u32 field name const — instance value → instance
     ABORT = 0x7F
 
 
@@ -71,11 +89,20 @@ class FunctionInfo:
 
 
 @dataclass
+class ClassInfo:
+    name: str
+    field_names: list[str]
+
+
+@dataclass
 class Chunk:
     consts: list[Any] = field(default_factory=list)
     functions: list[FunctionInfo] = field(default_factory=list)
+    classes: list[ClassInfo] = field(default_factory=list)
     code: bytearray = field(default_factory=bytearray)
     lines: list[int] = field(default_factory=list)
+    # Byte offsets of u32 function indices in CALL_KNOWN that are already absolute.
+    absolute_call_operands: list[int] = field(default_factory=list)
 
     def add_const(self, value: Any) -> int:
         for index, existing in enumerate(self.consts):
@@ -133,6 +160,16 @@ def encode_chunk(chunk: Chunk) -> bytes:
                 0,
             )
         )
+    out.extend(struct.pack("<I", len(chunk.classes)))
+    for class_info in chunk.classes:
+        name_bytes = class_info.name.encode("utf-8")
+        out.extend(struct.pack("<I", len(name_bytes)))
+        out.extend(name_bytes)
+        out.extend(struct.pack("<I", len(class_info.field_names)))
+        for field in class_info.field_names:
+            field_bytes = field.encode("utf-8")
+            out.extend(struct.pack("<I", len(field_bytes)))
+            out.extend(field_bytes)
     out.extend(struct.pack("<I", len(chunk.code)))
     out.extend(chunk.code)
     # Sparse line table: (bytecode_index, line) for each opcode start only would be better;

@@ -6,8 +6,12 @@ from echo.errors import EchoError, EchoRuntimeError
 from echo.frontend.ast.nodes import Program
 from echo.frontend.lexer import Lexer
 from echo.frontend.parser import Parser
+from pathlib import Path
+
 from echo.runtime.compiler import NativeCompileError, compile_program
 from echo.runtime.host import Host
+from echo.runtime.linker import compile_and_link
+from echo.runtime.host_bridge import make_host_call
 from echo.semantics.analyzer import SemanticAnalyzer
 
 
@@ -47,11 +51,16 @@ def run_native_source(
     capture: bool = False,
 ) -> tuple[int, str]:
     """Compile and execute on the Rust VM. Returns (exit_code, captured_stdout)."""
-    chunk = compile_source(source, filename, host=host)
+    effective_host = host if host is not None else Host()
+    chunk = compile_source(source, filename, host=effective_host)
     echo_vm = _load_echo_vm()
     try:
         # quiet=True for tests/harness (capture buffer only); CLI prints live.
-        code, output = echo_vm.execute(chunk, quiet=capture)
+        code, output = echo_vm.execute(
+            chunk,
+            quiet=capture,
+            host_call=make_host_call(effective_host),
+        )
     except RuntimeError as exc:
         raise EchoRuntimeError(str(exc), code="E3902") from exc
     if not capture and output:
@@ -60,11 +69,34 @@ def run_native_source(
     return int(code), str(output)
 
 
-def run_native_program(program: Program) -> tuple[int, str]:
+def run_native_path(
+    path: str | Path,
+    *,
+    host: Host | None = None,
+    capture: bool = False,
+) -> tuple[int, str]:
+    """Compile and execute a multi-module Echo program on the Rust VM."""
+    effective_host = host if host is not None else Host()
+    chunk = compile_and_link(path, host=effective_host)
+    echo_vm = _load_echo_vm()
+    try:
+        code, output = echo_vm.execute(
+            chunk,
+            quiet=capture,
+            host_call=make_host_call(effective_host),
+        )
+    except RuntimeError as exc:
+        raise EchoRuntimeError(str(exc), code="E3902") from exc
+    return int(code), str(output)
+
+
+def run_native_program(program: Program, *, host: Host | None = None) -> tuple[int, str]:
+    effective_host = host if host is not None else Host()
     chunk = compile_program(program)
     echo_vm = _load_echo_vm()
     try:
-        code, output = echo_vm.execute(chunk)
+        host_call = make_host_call(effective_host)
+        code, output = echo_vm.execute(chunk, host_call=host_call)
     except RuntimeError as exc:
         raise EchoRuntimeError(str(exc), code="E3902") from exc
     return int(code), str(output)
@@ -74,6 +106,7 @@ __all__ = [
     "NativeCompileError",
     "NativeRuntimeUnavailable",
     "compile_source",
+    "run_native_path",
     "run_native_program",
     "run_native_source",
 ]

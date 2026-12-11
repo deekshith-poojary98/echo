@@ -228,8 +228,71 @@ say(1.5 + 2.25);
 say(3.0 * 2.0);
 """,
     ),
+    (
+        "break_continue",
+        """
+n = 0;
+while n < 10 {
+  n += 1;
+  if n == 3 { continue; }
+  if n == 5 { break; }
+  say(n);
+}
+""",
+    ),
+    (
+        "hash_index_set",
+        """
+h = { "a": 1 };
+h["a"] = 2;
+h["b"] = 3;
+say(h["a"]);
+say(h["b"]);
+""",
+    ),
+    (
+        "index_compound",
+        """
+xs = [10, 20];
+xs[0] += 5;
+say(xs[0]);
+""",
+    ),
+    (
+        "builtins_core",
+        """
+say(asInt("42"));
+say(asString(7));
+xs = [1];
+xs.push(2);
+say(xs.length());
+say(type(1));
+""",
+    ),
+    (
+        "list_length_compare",
+        """
+nums: list = [2, 7, 11, 15];
+i: int = 0;
+say(nums.length());
+say(i < nums.length());
+""",
+    ),
+    (
+        "classes_point",
+        """
+class Point {
+  new { x: int = 0; y: int = 0; }
+  fn length(this) -> int { return this.x * this.x + this.y * this.y; }
+  fn bump(this) -> void { this.x += 1; }
+}
+p: Point = Point { x: 3, y: 4 };
+say(p.length());
+p.bump();
+say(p.x);
+""",
+    ),
 ]
-
 
 @require_vm
 @pytest.mark.parametrize("case_id,source", PARITY_CASES, ids=[c[0] for c in PARITY_CASES])
@@ -238,9 +301,13 @@ def test_parity_with_python_runtime(case_id: str, source: str):
 
 
 @require_vm
-def test_native_rejects_class():
+def test_native_rejects_interface():
     host = Host(require_std=True)
-    source = "class Point { new { x: int; } }\n"
+    source = """
+interface Shape {
+  fn area(this) -> int;
+}
+"""
     tokens = Lexer().tokenize(source, filename="<t>")
     program = Parser(tokens).parse()
     SemanticAnalyzer().analyze(
@@ -248,9 +315,7 @@ def test_native_rejects_class():
     )
     with pytest.raises(NativeCompileError) as exc:
         compile_program(program)
-    assert "not supported on native runtime" in str(exc.value).lower() or "Class" in str(
-        exc.value
-    )
+    assert "interface" in str(exc.value).lower()
 
 
 @require_vm

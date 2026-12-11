@@ -11,20 +11,45 @@ pub enum Value {
     Float(f64),
     Function(u32),
     Builtin(Builtin),
+    /// Prelude/host builtin resolved by name (heap string id).
+    HostBuiltin(u32),
     Str(u32),
     List(u32),
     Hash(u32),
+    Instance(u32),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Builtin {
     Say,
+    Length,
+    Type,
+    AsInt,
+    AsString,
+    AsBool,
+    AsFloat,
+    Push,
+    Slice,
+    Clone,
+    Fail,
+    Keys,
+    Values,
+    Empty,
+    Reverse,
+    Join,
+    Contains,
+    Has,
+    Ensure,
+    Default,
 }
-
 pub enum HeapObject {
     Str(Rc<str>),
     List(RefCell<Vec<Value>>),
     Hash(RefCell<Vec<(Rc<str>, Value)>>),
+    Instance {
+        class_id: u32,
+        fields: RefCell<Vec<Value>>,
+    },
 }
 
 #[derive(Default)]
@@ -51,6 +76,15 @@ impl Heap {
         Value::Hash(id)
     }
 
+    pub fn alloc_instance(&mut self, class_id: u32, fields: Vec<Value>) -> Value {
+        let id = self.objects.len() as u32;
+        self.objects.push(HeapObject::Instance {
+            class_id,
+            fields: RefCell::new(fields),
+        });
+        Value::Instance(id)
+    }
+
     pub fn str(&self, id: u32) -> &str {
         match &self.objects[id as usize] {
             HeapObject::Str(s) => s,
@@ -71,6 +105,20 @@ impl Heap {
             _ => panic!("bad hash handle"),
         }
     }
+
+    pub fn instance_class_id(&self, id: u32) -> u32 {
+        match &self.objects[id as usize] {
+            HeapObject::Instance { class_id, .. } => *class_id,
+            _ => panic!("bad instance handle"),
+        }
+    }
+
+    pub fn instance_fields(&self, id: u32) -> &RefCell<Vec<Value>> {
+        match &self.objects[id as usize] {
+            HeapObject::Instance { fields, .. } => fields,
+            _ => panic!("bad instance handle"),
+        }
+    }
 }
 
 impl Value {
@@ -84,7 +132,8 @@ impl Value {
             Value::Str(id) => !heap.str(id).is_empty(),
             Value::List(id) => !heap.list(id).borrow().is_empty(),
             Value::Hash(id) => !heap.hash(id).borrow().is_empty(),
-            Value::Function(_) | Value::Builtin(_) => true,
+            Value::Function(_) | Value::Builtin(_) | Value::HostBuiltin(_) => true,
+            Value::Instance(_) => true,
         }
     }
 
@@ -97,6 +146,10 @@ impl Value {
     }
 
     pub fn display(self, heap: &Heap) -> String {
+        self.display_with_classes(heap, None)
+    }
+
+    pub fn display_with_classes(self, heap: &Heap, class_names: Option<&[String]>) -> String {
         match self {
             Value::Null => "null".into(),
             Value::Bool(b) => if b { "true" } else { "false" }.into(),
@@ -124,6 +177,21 @@ impl Value {
             }
             Value::Function(idx) => format!("<fn#{idx}>"),
             Value::Builtin(b) => format!("<builtin {b:?}>"),
+            Value::HostBuiltin(id) => format!("<host {}>", heap.str(id)),
+            Value::Instance(id) => {
+                let class_id = heap.instance_class_id(id);
+                let fields = heap.instance_fields(id);
+                let name = class_names
+                    .and_then(|names| names.get(class_id as usize))
+                    .map(|s| s.as_str())
+                    .unwrap_or("Instance");
+                let borrowed = fields.borrow();
+                let parts: Vec<_> = borrowed
+                    .iter()
+                    .map(|v| v.display_with_classes(heap, class_names))
+                    .collect();
+                format!("{name} {{ {} }}", parts.join(", "))
+            }
         }
     }
 }
@@ -141,6 +209,8 @@ impl fmt::Display for Value {
             Value::Hash(id) => write!(f, "<hash#{id}>"),
             Value::Function(idx) => write!(f, "<fn#{idx}>"),
             Value::Builtin(b) => write!(f, "<builtin {b:?}>"),
+            Value::HostBuiltin(id) => write!(f, "<host#{id}>"),
+            Value::Instance(id) => write!(f, "<instance#{id}>"),
         }
     }
 }
@@ -233,6 +303,7 @@ pub fn equals(a: Value, b: Value, heap: &Heap) -> bool {
         (Value::Str(x), Value::Str(y)) => heap.str(x) == heap.str(y),
         (Value::Function(x), Value::Function(y)) => x == y,
         (Value::Builtin(x), Value::Builtin(y)) => x == y,
+        (Value::HostBuiltin(x), Value::HostBuiltin(y)) => x == y,
         _ => false,
     }
 }

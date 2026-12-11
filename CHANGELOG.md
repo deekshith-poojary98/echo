@@ -2,17 +2,18 @@
 
 ## 3.0.0
 
-Native bytecode VM foundation (opt-in). Default runtime remains the Python tree-walker until language parity is green.
+Opt-in Rust bytecode VM that can run typical Echo programs (modules, classes, prelude/Host builtins). Default runtime remains the Python tree-walker until **3.1**. Published `echolang` wheels do not bundle `echo_vm` yet — build locally with maturin (`docs/project/native-vm-dev.md`).
 
 Runtime:
 
-- Versioned Echo bytecode chunk format v1 (`docs/project/bytecode-vm.md`)
-- Python AST → bytecode compiler (`echo.runtime.compiler`) for a Level-1+ subset (functions, arithmetic, `if`/`while`/`for`/`foreach`, lists/hashes/index, string interpolation, `say`)
-- Rust stack VM (`crates/echo-vm`) with Copy tagged values + heap handles; PyO3 module `echo_vm`
-- Hot path: `CALL_KNOWN`, flat operand stack, local IP (native `fib(30)` and tight loops beat in-process CPython)
-- CLI: `elang --runtime native file.echo` (unsupported constructs fail with **E3901**, missing extension **E3900**)
-- Bench harness `tools/bench_vs_python.py`
-- Conformance gate: `pytest -m native` (python↔native parity + reject/abort/CLI smoke); rebuild with `maturin develop` before testing (`docs/project/native-vm-dev.md`)
+- Versioned Echo bytecode chunk format v1 (consts, functions, **class table**, code, lines) — `docs/project/bytecode-vm.md`
+- Python AST → bytecode compiler + **module linker** (`echo.runtime.compiler` / `linker`); CLI `elang --runtime native`
+- Rust stack VM (`crates/echo-vm` / `echo_vm`): tagged values, heap lists/hashes/strings/instances, `CALL_KNOWN`, `HOST_CALL` trampoline into Python Host/builtins
+- Control: `break` / `continue` / `fail`; collections including hash index set and `a[i] +=`
+- Modules: `import` / `export` via ModuleLoader → one linked chunk (local + `std/…`)
+- Classes: fields, methods/`this`, type methods, construction (`NEW` / `GET_FIELD` / `SET_FIELD`); `interface` / `implements` / `priv` → **E3901**
+- Hot path beats in-process CPython on `fib(30)` and tight loops (`tools/bench_vs_python.py`)
+- Gates: `pytest -m native`, `python tools/native_release_gate.py` (missing extension **E3900**)
 
 ## 2.3.0
 

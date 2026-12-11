@@ -1,22 +1,144 @@
+use crate::value::{Heap, Value};
 use crate::vm::Vm;
-use pyo3::exceptions::PyRuntimeError;
+use pyo3::exceptions::{PyRuntimeError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
-use pyo3::types::PyBytes;
+use pyo3::IntoPyObject;
+use pyo3::types::{PyBool, PyBytes, PyDict, PyFloat, PyList, PyString, PyTuple};
 
 #[pyfunction]
-#[pyo3(signature = (chunk, *, quiet=false))]
-fn execute(chunk: &Bound<'_, PyBytes>, quiet: bool) -> PyResult<(i32, String)> {
+#[pyo3(signature = (chunk, *, quiet=false, host_call=None))]
+fn execute(
+    py: Python<'_>,
+    chunk: &Bound<'_, PyBytes>,
+    quiet: bool,
+    host_call: Option<Bound<'_, PyAny>>,
+) -> PyResult<(i32, String)> {
     let mut vm = Vm::new();
     vm.quiet = quiet;
-    match vm.execute_bytes(chunk.as_bytes()) {
-        Ok(code) => Ok((code, vm.output)),
-        Err(e) => Err(PyRuntimeError::new_err(e.to_string())),
+    let bytes = chunk.as_bytes();
+    if let Some(callable) = host_call {
+        let mut host_fn = |name: &str, args: Vec<Value>, heap: &mut Heap| {
+            call_python_host(py, &callable, name, args, heap)
+        };
+        match vm.execute_bytes_with_host(bytes, Some(&mut host_fn)) {
+            Ok(code) => Ok((code, vm.output)),
+            Err(e) => Err(PyRuntimeError::new_err(e.to_string())),
+        }
+    } else {
+        match vm.execute_bytes(bytes) {
+            Ok(code) => Ok((code, vm.output)),
+            Err(e) => Err(PyRuntimeError::new_err(e.to_string())),
+        }
     }
 }
 
 #[pyfunction]
-fn execute_quiet(chunk: &Bound<'_, PyBytes>) -> PyResult<(i32, String)> {
-    execute(chunk, true)
+fn execute_quiet(py: Python<'_>, chunk: &Bound<'_, PyBytes>) -> PyResult<(i32, String)> {
+    execute(py, chunk, true, None)
+}
+
+fn call_python_host(
+    py: Python<'_>,
+    callable: &Bound<'_, PyAny>,
+    name: &str,
+    args: Vec<Value>,
+    heap: &mut Heap,
+) -> Result<Value, String> {
+    let py_name = PyString::new(py, name);
+    let py_args = PyList::empty(py);
+    for value in args {
+        let py_val =
+            value_to_py(py, value, heap).map_err(|e| format!("host arg marshalling: {e}"))?;
+        py_args
+            .append(py_val)
+            .map_err(|e| format!("host arg marshalling: {e}"))?;
+    }
+    let result = callable
+        .call1((py_name, py_args))
+        .map_err(|e| format!("host call failed: {e}"))?;
+    py_to_value(py, &result, heap).map_err(|e| format!("host return marshalling: {e}"))
+}
+
+fn value_to_py<'py>(py: Python<'py>, value: Value, heap: &Heap) -> PyResult<Bound<'py, PyAny>> {
+    match value {
+        Value::Null => Ok(py.None().into_bound(py)),
+        Value::Bool(b) => Ok(PyBool::new(py, b).to_owned().into_any()),
+        Value::Int(i) => Ok(i.into_pyobject(py)?.into_any()),
+        Value::Float(f) => Ok(PyFloat::new(py, f).to_owned().into_any()),
+        Value::Str(id) => Ok(PyString::new(py, heap.str(id)).into_any()),
+        Value::List(id) => {
+            let list = PyList::empty(py);
+            for item in heap.list(id).borrow().iter() {
+                list.append(value_to_py(py, *item, heap)?)?;
+            }
+            Ok(list.into_any())
+        }
+        Value::Hash(id) => {
+            let dict = PyDict::new(py);
+            for (key, val) in heap.hash(id).borrow().iter() {
+                dict.set_item(key.as_ref(), value_to_py(py, *val, heap)?)?;
+            }
+            Ok(dict.into_any())
+        }
+        Value::Function(idx) => Ok(PyString::new(py, &format!("<fn#{idx}>")).into_any()),
+        Value::Builtin(b) => Ok(PyString::new(py, &format!("<builtin {b:?}>")).into_any()),
+        Value::HostBuiltin(id) => Ok(
+            PyString::new(py, &format!("<host {}>", heap.str(id))).into_any(),
+        ),
+        Value::Instance(id) => Ok(
+            PyString::new(py, &format!("<instance#{id}>")).into_any(),
+        ),
+    }
+}
+
+fn py_to_value(py: Python<'_>, obj: &Bound<'_, PyAny>, heap: &mut Heap) -> PyResult<Value> {
+    if obj.is_none() {
+        return Ok(Value::Null);
+    }
+    if obj.is_instance_of::<PyBool>() {
+        return Ok(Value::Bool(obj.extract()?));
+    }
+    if let Ok(i) = obj.extract::<i64>() {
+        return Ok(Value::Int(i));
+    }
+    if let Ok(f) = obj.extract::<f64>() {
+        return Ok(Value::Float(f));
+    }
+    if let Ok(s) = obj.downcast::<PyString>() {
+        return Ok(heap.alloc_str(s.to_string()));
+    }
+    if let Ok(list) = obj.downcast::<PyList>() {
+        let mut items = Vec::with_capacity(list.len());
+        for item in list.iter() {
+            items.push(py_to_value(py, &item, heap)?);
+        }
+        return Ok(heap.alloc_list(items));
+    }
+    if let Ok(tuple) = obj.downcast::<PyTuple>() {
+        let mut items = Vec::with_capacity(tuple.len());
+        for item in tuple.iter() {
+            items.push(py_to_value(py, &item, heap)?);
+        }
+        return Ok(heap.alloc_list(items));
+    }
+    if let Ok(dict) = obj.downcast::<PyDict>() {
+        let mut pairs = Vec::with_capacity(dict.len());
+        for (key_obj, val_obj) in dict.iter() {
+            let key_str = if let Ok(s) = key_obj.downcast::<PyString>() {
+                s.to_string()
+            } else {
+                return Err(PyTypeError::new_err(
+                    "hash keys marshalled to Python must be strings",
+                ));
+            };
+            pairs.push((key_str.into(), py_to_value(py, &val_obj, heap)?));
+        }
+        return Ok(heap.alloc_hash(pairs));
+    }
+    Err(PyValueError::new_err(format!(
+        "cannot marshal Python value to Echo: {}",
+        obj.repr()?.to_string()
+    )))
 }
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {

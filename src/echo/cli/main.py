@@ -191,16 +191,17 @@ def run_file(
         return 1
     file_path, source = opened
     if runtime == "native":
-        if "import " in source:  # cheap guard; analyzer path still catches real imports
-            tokens = Lexer().tokenize(source, filename=str(file_path))
-            program = Parser(tokens).parse()
-            if _has_imports(program):
-                _print_plain_error(
-                    "Error",
-                    "native runtime does not support import yet; use --runtime python",
-                    plain,
-                )
+        tokens = Lexer().tokenize(source, filename=str(file_path))
+        program = Parser(tokens).parse()
+        if _has_imports(program):
+            from echo.runtime.native import run_native_path
+
+            try:
+                code, _output = run_native_path(file_path, host=host, capture=False)
+            except EchoError as exc:
+                _print_error(exc, _error_source(exc, source), plain)
                 return 1
+            return int(code)
         return _run_native_source(source, str(file_path), plain=plain, host=host)
     interpreter = Interpreter(host=host)
     try:

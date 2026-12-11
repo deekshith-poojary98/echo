@@ -1,6 +1,6 @@
 # Echo bytecode VM
 
-Status: **drafted (3.0.x)**. The Python AST tree-walker remains the default runtime until native parity is green. Opt in with `elang --runtime native`.
+Status: **3.0.0 release surface**. Opt in with `elang --runtime native` (requires local `maturin develop`). Default runtime remains the Python tree-walker until **3.1**.
 
 ## Goal
 
@@ -9,8 +9,9 @@ Execute Echo on a **Rust stack machine** from a **versioned bytecode chunk**, so
 ## Pipeline
 
 ```text
-Source → Lexer → Parser → Analyzer → Bytecode compiler → Chunk → Rust VM
-                                         ↘ (fallback) Python Interpreter
+Source(s) → ModuleLoader → Analyzer → per-module compile → linker → Chunk → Rust VM
+                                                      ↘ HOST_CALL → Python Host/builtins
+                                                      ↘ (default) Python Interpreter
 ```
 
 ## Chunk format (v1)
@@ -26,6 +27,8 @@ Binary, little-endian.
 | consts | … | see const encoding |
 | func_count | `u32` | |
 | funcs | … | name, arity, local_count, code_offset, code_len, line_offset |
+| class_count | `u32` | |
+| classes | … | name, field_count, field name strings (declaration order) |
 | code_len | `u32` | |
 | code | `[u8; code_len]` | opcode stream |
 | line_len | `u32` | |
@@ -82,6 +85,10 @@ Each const: `tag: u8` then payload.
 | `GET_GLOBAL` | `0x70` + `u32` name const | → val |
 | `SET_GLOBAL` | `0x71` + `u32` name const | val → |
 | `LOAD_BUILTIN` | `0x72` + `u32` name const | → builtin fn |
+| `HOST_CALL` | `0x73` + `u16` arity + `u32` name const | …args → ret |
+| `NEW` | `0x80` + `u32` class_id | …field values → instance |
+| `GET_FIELD` | `0x81` + `u32` name const | instance → field |
+| `SET_FIELD` | `0x82` + `u32` name const | instance value → instance |
 | `ABORT` | `0x7F` | msg → (abort) |
 
 Relative jumps are from the address **after** the instruction.
@@ -91,9 +98,9 @@ Relative jumps are from the address **after** the instruction.
 Rust tagged values:
 
 - Immediate: `null`, `bool`, `i64`, `f64`
-- Heap: `BigInt`, `Str`, `List`, `Hash`, `Function`, `Builtin`, `Instance` (phase 2+)
+- Heap: `Str`, `List`, `Hash`, `Function`, `Builtin` / `HostBuiltin`, `Instance`
 
-Integer arithmetic stays on `i64` until overflow, then promotes to `BigInt` (Echo `int` is unbounded).
+Integer arithmetic stays on `i64` until overflow (promotes toward float today; full BigInt path still growing).
 
 Truthiness matches Echo: falsy = `false`, `null`, `0`, `0.0`, `""`, `[]`, `{}`.
 
@@ -105,19 +112,37 @@ VM aborts map to Echo runtime failures:
 - `ABORT` opcode / builtin `fail` → message + exit 1
 - Stack overflow (frame depth) → `E2797`-compatible message
 
-Host I/O (`say`, files, HTTP) goes through a `Host` trait in Rust; policy mirrors Python `Host` flags when wired.
+Prelude / Host builtins: core set in Rust (`say`, `length`, `type`, coercions, list/hash helpers, …); remaining names trampoline via `HOST_CALL` into Python `Host` / `Interpreter._invoke_builtin_values` (same policy as the tree-walker).
 
-## Unsupported constructs
+## Supported native surface (3.0.0)
 
-Native runtime **must** reject unsupported AST with a clear error (`not supported on native runtime: …`), never silently wrong results. Expand surface by conformance against the Python walker (`tests/runtime/test_native_conformance.py`, marker `native`).
+| Area | Native |
+| --- | --- |
+| Arithmetic / compare / `&&` `\|\|` `!` | yes |
+| Locals, assign, compound assign, `a[i] +=` | yes |
+| `if` / `while` / `for` / `foreach`, `break` / `continue` | yes |
+| `fn` / `return`, `if` expr | yes |
+| Lists / hashes / index / `.length` | yes |
+| String concat + `${}` interpolation | yes |
+| Modules `import` / `export` (local + `std/…`) | yes (linked chunk) |
+| Classes: fields, `this` methods, type methods, construction | yes |
+| Prelude / Host builtins | yes (Rust core + Python trampoline) |
+| `fail` | yes (`ABORT`) |
+
+## Unsupported (E3901 — must not silently run)
+
+- `interface` / `implements` / `priv`
+- `switch`, lambdas, destructuring patterns as statements
+- Class inheritance (language-held)
+
+Never produce wrong results for rejected AST — compile with **E3901**. Conformance: `pytest -m native` and `python tools/native_release_gate.py`.
 
 ## Series
 
 | Slice | Scope |
 | --- | --- |
-| 3.0.0 | Spec + benches + Level-1 VM (`--runtime native`) |
-| 3.0.x | Lists/hashes/strings/builtins/modules/classes |
-| 3.1 | Default to native when parity green; maturin wheels; optional WASM |
+| 3.0.0 | Opt-in native VM: modules, classes, builtins trampoline, conformance gate |
+| 3.1 | Default to native when remaining gaps closed; maturin wheels; optional WASM |
 
 ## Bench status (local)
 
@@ -127,4 +152,4 @@ Harness: `tools/bench_vs_python.py`.
 - Tight `for` sum (~1e7): native **beats** in-process CPython (~0.5×).
 - Both crush the Python tree-walker by large factors.
 
-Default `elang` remains `--runtime python` until full-language parity (modules/classes/builtins still growing).
+Default `elang` remains `--runtime python` until **3.1**.

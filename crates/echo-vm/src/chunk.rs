@@ -10,9 +10,16 @@ pub struct Function {
     pub code_len: u32,
 }
 
+#[derive(Debug, Clone)]
+pub struct ClassInfo {
+    pub name: String,
+    pub field_names: Vec<String>,
+}
+
 pub struct Chunk {
     pub consts: Vec<Value>,
     pub functions: Vec<Function>,
+    pub classes: Vec<ClassInfo>,
     pub code: Vec<u8>,
     pub lines: Vec<u32>,
     pub heap: Heap,
@@ -65,6 +72,22 @@ pub fn decode(bytes: &[u8]) -> Result<Chunk, DecodeError> {
             code_len,
         });
     }
+    let class_count = r.read_u32()? as usize;
+    let mut classes = Vec::with_capacity(class_count);
+    for _ in 0..class_count {
+        let name_len = r.read_u32()? as usize;
+        let name = String::from_utf8(r.read_bytes(name_len)?.to_vec())
+            .map_err(|_| DecodeError("class name utf-8".into()))?;
+        let field_count = r.read_u32()? as usize;
+        let mut field_names = Vec::with_capacity(field_count);
+        for _ in 0..field_count {
+            let field_len = r.read_u32()? as usize;
+            let field = String::from_utf8(r.read_bytes(field_len)?.to_vec())
+                .map_err(|_| DecodeError("class field name utf-8".into()))?;
+            field_names.push(field);
+        }
+        classes.push(ClassInfo { name, field_names });
+    }
     let code_len = r.read_u32()? as usize;
     let code = r.read_bytes(code_len)?.to_vec();
     let line_len = r.read_u32()? as usize;
@@ -75,6 +98,7 @@ pub fn decode(bytes: &[u8]) -> Result<Chunk, DecodeError> {
     Ok(Chunk {
         consts,
         functions,
+        classes,
         code,
         lines,
         heap,
@@ -151,6 +175,25 @@ impl<'a> Reader<'a> {
 pub fn builtin_from_name(name: &str) -> Option<Builtin> {
     match name {
         "say" => Some(Builtin::Say),
+        "length" => Some(Builtin::Length),
+        "type" => Some(Builtin::Type),
+        "asInt" => Some(Builtin::AsInt),
+        "asString" => Some(Builtin::AsString),
+        "asBool" => Some(Builtin::AsBool),
+        "asFloat" => Some(Builtin::AsFloat),
+        "push" => Some(Builtin::Push),
+        "slice" => Some(Builtin::Slice),
+        "clone" => Some(Builtin::Clone),
+        "fail" => Some(Builtin::Fail),
+        "keys" => Some(Builtin::Keys),
+        "values" => Some(Builtin::Values),
+        "empty" => Some(Builtin::Empty),
+        "reverse" => Some(Builtin::Reverse),
+        "join" => Some(Builtin::Join),
+        "contains" => Some(Builtin::Contains),
+        "has" => Some(Builtin::Has),
+        "ensure" => Some(Builtin::Ensure),
+        "default" => Some(Builtin::Default),
         _ => None,
     }
 }

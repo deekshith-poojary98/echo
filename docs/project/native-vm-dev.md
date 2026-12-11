@@ -22,23 +22,23 @@ Without the extension, `--runtime native` exits with **E3900**.
 
 ## Testing (required after VM changes)
 
-Always rebuild the extension before pytest so Rust and Python stay matched:
+Always rebuild the extension before pytest so Rust and Python stay matched. After `maturin develop`, re-run `pip install -e ".[dev]"` if `elang` loses the `echo` package (maturin can replace the editable install).
 
 ```bash
 maturin develop -m crates/echo-vm/Cargo.toml --features python --release
-pytest tests/runtime/test_native_conformance.py tests/runtime/test_native_vm.py -q
-```
-
-- `test_native_conformance.py` — **python ↔ native parity** for the supported subset (parametrized cases). This is the gate for subset changes.
-- `test_native_vm.py` — fast smoke (fib + loop).
-
-Run only native-marked tests:
-
-```bash
+pip install -e ".[dev]"
 pytest -m native -q
+python tools/native_release_gate.py
 ```
+
+- `test_native_conformance.py` — **python ↔ native parity** (control, builtins, classes, …)
+- `test_native_modules.py` — modules_demo under native
+- `test_native_vm.py` — fib + loop smoke
+- `tools/native_release_gate.py` — pytest `-m native` plus a fixed example list
 
 Without `echo_vm` installed, native tests **skip** (do not fail the rest of the suite).
+
+Supported vs **E3901** leftovers: [bytecode-vm](/project/bytecode-vm#supported-native-surface-300).
 
 ## Benches
 

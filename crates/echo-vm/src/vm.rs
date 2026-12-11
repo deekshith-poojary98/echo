@@ -39,6 +39,10 @@ const OP_TO_STR: u8 = 0x65;
 const OP_GET_GLOBAL: u8 = 0x70;
 const OP_SET_GLOBAL: u8 = 0x71;
 const OP_LOAD_BUILTIN: u8 = 0x72;
+const OP_HOST_CALL: u8 = 0x73;
+const OP_NEW: u8 = 0x80;
+const OP_GET_FIELD: u8 = 0x81;
+const OP_SET_FIELD: u8 = 0x82;
 const OP_ABORT: u8 = 0x7F;
 
 #[derive(Debug)]
@@ -94,14 +98,34 @@ impl Vm {
     }
 
     pub fn execute_bytes(&mut self, bytes: &[u8]) -> VmResult {
+        self.execute_bytes_with_host(
+            bytes,
+            None::<&mut fn(&str, Vec<Value>, &mut crate::value::Heap) -> Result<Value, String>>,
+        )
+    }
+
+    pub fn execute_bytes_with_host<F>(&mut self, bytes: &[u8], host: Option<&mut F>) -> VmResult
+    where
+        F: FnMut(&str, Vec<Value>, &mut crate::value::Heap) -> Result<Value, String>,
+    {
         let chunk = decode(bytes).map_err(|e| VmError {
             message: e.0,
             line: 1,
         })?;
-        self.execute(chunk)
+        self.execute_with_host(chunk, host)
     }
 
-    pub fn execute(&mut self, mut chunk: Chunk) -> VmResult {
+    pub fn execute(&mut self, chunk: Chunk) -> VmResult {
+        self.execute_with_host(
+            chunk,
+            None::<&mut fn(&str, Vec<Value>, &mut crate::value::Heap) -> Result<Value, String>>,
+        )
+    }
+
+    pub fn execute_with_host<F>(&mut self, mut chunk: Chunk, mut host: Option<&mut F>) -> VmResult
+    where
+        F: FnMut(&str, Vec<Value>, &mut crate::value::Heap) -> Result<Value, String>,
+    {
         if chunk.functions.is_empty() {
             return Err(VmError {
                 message: "chunk has no functions".into(),
@@ -142,6 +166,8 @@ impl Vm {
         let consts = chunk.consts.as_slice();
         let lines = chunk.lines.as_slice();
         let functions = chunk.functions.as_slice();
+        let classes = chunk.classes.as_slice();
+        let class_names: Vec<String> = classes.iter().map(|c| c.name.clone()).collect();
 
         let mut ip = main.code_offset as usize;
         let mut bp: usize = 0;
@@ -376,12 +402,31 @@ impl Vm {
                             bp = bp_new as usize;
                             func_end = f.code_end as usize;
                         }
-                        Value::Builtin(Builtin::Say) => {
+                        Value::Builtin(b) => {
                             let start = sp - arity;
                             let args = stack[start..sp].to_vec();
                             sp = start;
-                            self.say_values(&args, &heap);
-                            stack[sp] = Value::Null;
+                            let result = self
+                                .invoke_builtin(b, args, &mut heap, &class_names)
+                                .map_err(|m| e(&m, lines, op_ip))?;
+                            stack[sp] = result;
+                            sp += 1;
+                        }
+                        Value::HostBuiltin(name_id) => {
+                            let start = sp - arity;
+                            let args = stack[start..sp].to_vec();
+                            sp = start;
+                            let name = heap.str(name_id).to_string();
+                            let result = dispatch_named_call(
+                                self,
+                                &name,
+                                args,
+                                &mut heap,
+                                &class_names,
+                                &mut host,
+                            )
+                            .map_err(|m| e(&m, lines, op_ip))?;
+                            stack[sp] = result;
                             sp += 1;
                         }
                         _ => return Err(e("callee is not a function", lines, op_ip)),
@@ -500,7 +545,23 @@ impl Vm {
                             stack[sp] = Value::List(id);
                             sp += 1;
                         }
-                        _ => return Err(e("index set requires list", lines, op_ip)),
+                        Value::Hash(id) => {
+                            let key = match idx {
+                                Value::Str(sid) => Rc::<str>::from(heap.str(sid)),
+                                other => Rc::<str>::from(other.display(&heap)),
+                            };
+                            {
+                                let mut h = heap.hash(id).borrow_mut();
+                                if let Some(pair) = h.iter_mut().find(|(k, _)| k.as_ref() == key.as_ref()) {
+                                    pair.1 = val;
+                                } else {
+                                    h.push((key, val));
+                                }
+                            }
+                            stack[sp] = Value::Hash(id);
+                            sp += 1;
+                        }
+                        _ => return Err(e("index set requires list or hash", lines, op_ip)),
                     }
                 }
                 OP_LEN => {
@@ -535,7 +596,11 @@ impl Vm {
                     } else if let Some(fi) = functions.iter().position(|f| f.name == name) {
                         Value::Function(fi as u32)
                     } else {
-                        return Err(e(&format!("undefined name '{name}'"), lines, op_ip));
+                        let id = match consts[idx] {
+                            Value::Str(id) => id,
+                            _ => return Err(e("global name const", lines, op_ip)),
+                        };
+                        Value::HostBuiltin(id)
                     };
                     stack[sp] = v;
                     sp += 1;
@@ -556,8 +621,124 @@ impl Vm {
                         Value::Str(id) => heap.str(id),
                         _ => return Err(e("builtin name const", lines, op_ip)),
                     };
-                    let b = builtin_from_name(name).ok_or_else(|| e("unknown builtin", lines, op_ip))?;
-                    stack[sp] = Value::Builtin(b);
+                    stack[sp] = if let Some(b) = builtin_from_name(name) {
+                        Value::Builtin(b)
+                    } else {
+                        let id = match consts[idx] {
+                            Value::Str(id) => id,
+                            _ => return Err(e("builtin name const", lines, op_ip)),
+                        };
+                        Value::HostBuiltin(id)
+                    };
+                    sp += 1;
+                }
+                OP_HOST_CALL => {
+                    let arity = read_u16_fast(code, &mut ip) as usize;
+                    let name_idx = read_u32_fast(code, &mut ip) as usize;
+                    let name = match consts[name_idx] {
+                        Value::Str(id) => heap.str(id).to_string(),
+                        _ => return Err(e("host call name const", lines, op_ip)),
+                    };
+                    let start = sp - arity;
+                    let args = stack[start..sp].to_vec();
+                    sp = start;
+                    let result = dispatch_named_call(
+                        self,
+                        &name,
+                        args,
+                        &mut heap,
+                        &class_names,
+                        &mut host,
+                    )
+                    .map_err(|m| e(&m, lines, op_ip))?;
+                    stack[sp] = result;
+                    sp += 1;
+                }
+                OP_NEW => {
+                    let class_id = read_u32_fast(code, &mut ip);
+                    let class = classes.get(class_id as usize).ok_or_else(|| {
+                        e(&format!("unknown class id {class_id}"), lines, op_ip)
+                    })?;
+                    let n = class.field_names.len();
+                    if sp < n {
+                        return Err(e("stack underflow for NEW", lines, op_ip));
+                    }
+                    let start = sp - n;
+                    let field_vals = stack[start..sp].to_vec();
+                    sp = start;
+                    stack[sp] = heap.alloc_instance(class_id, field_vals);
+                    sp += 1;
+                }
+                OP_GET_FIELD => {
+                    let name_idx = read_u32_fast(code, &mut ip) as usize;
+                    let field_name = match consts.get(name_idx) {
+                        Some(Value::Str(id)) => heap.str(*id),
+                        _ => return Err(e("field name const", lines, op_ip)),
+                    };
+                    sp -= 1;
+                    let obj = unsafe { *stack.get_unchecked(sp) };
+                    let Value::Instance(id) = obj else {
+                        return Err(e("field read requires instance", lines, op_ip));
+                    };
+                    let class_id = heap.instance_class_id(id);
+                    let class = classes.get(class_id as usize).ok_or_else(|| {
+                        e(&format!("unknown class id {class_id}"), lines, op_ip)
+                    })?;
+                    let field_idx = class
+                        .field_names
+                        .iter()
+                        .position(|n| n == field_name)
+                        .ok_or_else(|| {
+                            e(
+                                &format!("unknown field '{field_name}'"),
+                                lines,
+                                op_ip,
+                            )
+                        })?;
+                    let fields = heap.instance_fields(id).borrow();
+                    let val = fields
+                        .get(field_idx)
+                        .copied()
+                        .unwrap_or(Value::Null);
+                    stack[sp] = val;
+                    sp += 1;
+                }
+                OP_SET_FIELD => {
+                    let name_idx = read_u32_fast(code, &mut ip) as usize;
+                    let field_name = match consts.get(name_idx) {
+                        Some(Value::Str(id)) => heap.str(*id),
+                        _ => return Err(e("field name const", lines, op_ip)),
+                    };
+                    sp -= 1;
+                    let val = unsafe { *stack.get_unchecked(sp) };
+                    sp -= 1;
+                    let obj = unsafe { *stack.get_unchecked(sp) };
+                    let Value::Instance(id) = obj else {
+                        return Err(e("field write requires instance", lines, op_ip));
+                    };
+                    let class_id = heap.instance_class_id(id);
+                    let class = classes.get(class_id as usize).ok_or_else(|| {
+                        e(&format!("unknown class id {class_id}"), lines, op_ip)
+                    })?;
+                    let field_idx = class
+                        .field_names
+                        .iter()
+                        .position(|n| n == field_name)
+                        .ok_or_else(|| {
+                            e(
+                                &format!("unknown field '{field_name}'"),
+                                lines,
+                                op_ip,
+                            )
+                        })?;
+                    {
+                        let mut fields = heap.instance_fields(id).borrow_mut();
+                        if field_idx >= fields.len() {
+                            fields.resize(field_idx + 1, Value::Null);
+                        }
+                        fields[field_idx] = val;
+                    }
+                    stack[sp] = Value::Instance(id);
                     sp += 1;
                 }
                 OP_ABORT => {
@@ -582,6 +763,416 @@ impl Vm {
         self.output.push('\n');
         if !self.quiet {
             println!("{text}");
+        }
+    }
+
+    fn invoke_builtin(
+        &mut self,
+        b: Builtin,
+        args: Vec<Value>,
+        heap: &mut crate::value::Heap,
+        class_names: &[String],
+    ) -> Result<Value, String> {
+        let first = |args: &[Value]| args.first().copied().unwrap_or(Value::Null);
+        let nth = |args: &[Value], i: usize| args.get(i).copied().unwrap_or(Value::Null);
+        match b {
+            Builtin::Say => {
+                self.say_values(&args, heap);
+                Ok(Value::Null)
+            }
+            Builtin::Length => {
+                let v = first(&args);
+                let n = match v {
+                    Value::List(id) => heap.list(id).borrow().len() as i64,
+                    Value::Str(id) => heap.str(id).chars().count() as i64,
+                    Value::Hash(id) => heap.hash(id).borrow().len() as i64,
+                    _ => return Err("length() can only be used on strings, lists, or hashes".into()),
+                };
+                Ok(Value::Int(n))
+            }
+            Builtin::Type => {
+                let v = first(&args);
+                let name = match v {
+                    Value::Null => "dynamic",
+                    Value::Bool(_) => "bool",
+                    Value::Int(_) => "int",
+                    Value::Float(_) => "float",
+                    Value::Str(_) => "str",
+                    Value::List(_) => "list",
+                    Value::Hash(_) => "hash",
+                    Value::Function(_) => "fn",
+                    Value::Builtin(_) | Value::HostBuiltin(_) => "dynamic",
+                    Value::Instance(id) => {
+                        let class_id = heap.instance_class_id(id);
+                        return Ok(heap.alloc_str(
+                            class_names
+                                .get(class_id as usize)
+                                .map(|s| s.as_str())
+                                .unwrap_or("Instance"),
+                        ));
+                    }
+                };
+                Ok(heap.alloc_str(name))
+            }
+            Builtin::AsInt => as_int_value(first(&args), heap),
+            Builtin::AsString => Ok(heap.alloc_str(first(&args).display(heap))),
+            Builtin::AsBool => Ok(Value::Bool(as_bool_value(first(&args), heap))),
+            Builtin::AsFloat => as_float_value(first(&args), heap),
+            Builtin::Push => {
+                let target = first(&args);
+                let val = nth(&args, 1);
+                let Value::List(id) = target else {
+                    return Err("push() can only be called on lists".into());
+                };
+                heap.list(id).borrow_mut().push(val);
+                Ok(Value::List(id))
+            }
+            Builtin::Slice => {
+                let v = first(&args);
+                let start = nth(&args, 1);
+                let end = nth(&args, 2);
+                slice_value(v, start, end, heap)
+            }
+            Builtin::Clone => Ok(clone_value(first(&args), heap)),
+            Builtin::Fail => {
+                let msg = first(&args);
+                let Value::Str(id) = msg else {
+                    return Err("fail() message must be a string".into());
+                };
+                Err(heap.str(id).to_string())
+            }
+            Builtin::Keys => {
+                let v = first(&args);
+                let Value::Hash(id) = v else {
+                    return Err("keys() can only be called on hashes".into());
+                };
+                let key_names: Vec<String> = heap
+                    .hash(id)
+                    .borrow()
+                    .iter()
+                    .map(|(k, _)| k.as_ref().to_string())
+                    .collect();
+                let keys: Vec<Value> = key_names
+                    .iter()
+                    .map(|k| heap.alloc_str(k.as_str()))
+                    .collect();
+                Ok(heap.alloc_list(keys))
+            }
+            Builtin::Values => {
+                let v = first(&args);
+                let Value::Hash(id) = v else {
+                    return Err("values() can only be called on hashes".into());
+                };
+                let vals: Vec<Value> = heap.hash(id).borrow().iter().map(|(_, v)| *v).collect();
+                Ok(heap.alloc_list(vals))
+            }
+            Builtin::Empty => {
+                let v = first(&args);
+                match v {
+                    Value::List(id) => {
+                        heap.list(id).borrow_mut().clear();
+                        Ok(Value::List(id))
+                    }
+                    Value::Hash(id) => {
+                        heap.hash(id).borrow_mut().clear();
+                        Ok(Value::Hash(id))
+                    }
+                    Value::Str(_) => Ok(heap.alloc_str("")),
+                    _ => Err("empty() can only be called on lists, hashes, or strings".into()),
+                }
+            }
+            Builtin::Reverse => {
+                let v = first(&args);
+                match v {
+                    Value::List(id) => {
+                        heap.list(id).borrow_mut().reverse();
+                        Ok(Value::List(id))
+                    }
+                    Value::Str(id) => {
+                        let reversed: String = heap.str(id).chars().rev().collect();
+                        Ok(heap.alloc_str(reversed))
+                    }
+                    _ => Err("reverse() can only be called on strings or lists".into()),
+                }
+            }
+            Builtin::Join => {
+                let v = first(&args);
+                let sep = nth(&args, 1);
+                let Value::List(id) = v else {
+                    return Err("join() can only be called on lists".into());
+                };
+                let Value::Str(sep_id) = sep else {
+                    return Err("join() separator must be a string".into());
+                };
+                let separator = heap.str(sep_id);
+                let mut parts = Vec::new();
+                for item in heap.list(id).borrow().iter() {
+                    let Value::Str(sid) = item else {
+                        return Err("join() requires a list of strings".into());
+                    };
+                    parts.push(heap.str(*sid));
+                }
+                Ok(heap.alloc_str(parts.join(separator)))
+            }
+            Builtin::Contains => {
+                let v = first(&args);
+                let part = nth(&args, 1);
+                match v {
+                    Value::Str(id) => {
+                        let Value::Str(part_id) = part else {
+                            return Err("contains() on a string requires a string".into());
+                        };
+                        Ok(Value::Bool(heap.str(id).contains(heap.str(part_id))))
+                    }
+                    Value::List(id) => {
+                        let xs = heap.list(id).borrow();
+                        Ok(Value::Bool(
+                            xs.iter().any(|item| equals(*item, part, heap)),
+                        ))
+                    }
+                    _ => Err("contains() can only be called on lists or strings".into()),
+                }
+            }
+            Builtin::Has => {
+                let v = first(&args);
+                let key = nth(&args, 1);
+                let Value::Hash(id) = v else {
+                    return Err("has() can only be called on hashes".into());
+                };
+                let key_str = match key {
+                    Value::Str(sid) => heap.str(sid).to_string(),
+                    _ => return Err("has() key must be a string".into()),
+                };
+                let found = heap
+                    .hash(id)
+                    .borrow()
+                    .iter()
+                    .any(|(k, _)| k.as_ref() == key_str);
+                Ok(Value::Bool(found))
+            }
+            Builtin::Ensure => {
+                let v = first(&args);
+                let key = nth(&args, 1);
+                let default = nth(&args, 2);
+                let Value::Hash(id) = v else {
+                    return Err("ensure() can only be called on hashes".into());
+                };
+                let key_str = match key {
+                    Value::Str(sid) => Rc::<str>::from(heap.str(sid)),
+                    _ => return Err("ensure() key must be a string".into()),
+                };
+                let mut h = heap.hash(id).borrow_mut();
+                if let Some(pair) = h.iter_mut().find(|(k, _)| k.as_ref() == key_str.as_ref()) {
+                    Ok(pair.1)
+                } else {
+                    h.push((key_str, default));
+                    Ok(default)
+                }
+            }
+            Builtin::Default => {
+                let value = first(&args);
+                let fallback = nth(&args, 1);
+                Ok(if echo_truthy(value, heap) {
+                    value
+                } else {
+                    fallback
+                })
+            }
+        }
+    }
+}
+
+fn dispatch_named_call<F>(
+    vm: &mut Vm,
+    name: &str,
+    args: Vec<Value>,
+    heap: &mut crate::value::Heap,
+    class_names: &[String],
+    host: &mut Option<&mut F>,
+) -> Result<Value, String>
+where
+    F: FnMut(&str, Vec<Value>, &mut crate::value::Heap) -> Result<Value, String>,
+{
+    if let Some(b) = builtin_from_name(name) {
+        vm.invoke_builtin(b, args, heap, class_names)
+    } else if let Some(h) = host.as_mut() {
+        h(name, args, heap)
+    } else {
+        Err(format!("unknown host builtin '{name}'"))
+    }
+}
+
+fn echo_truthy(v: Value, heap: &crate::value::Heap) -> bool {
+    match v {
+        Value::Null => false,
+        Value::Bool(b) => b,
+        Value::Int(0) => false,
+        Value::Int(_) => true,
+        Value::Float(f) => f != 0.0,
+        Value::Str(id) => !heap.str(id).is_empty(),
+        Value::List(id) => !heap.list(id).borrow().is_empty(),
+        Value::Hash(id) => !heap.hash(id).borrow().is_empty(),
+        _ => true,
+    }
+}
+
+fn as_bool_value(v: Value, heap: &crate::value::Heap) -> bool {
+    match v {
+        Value::Str(id) => !heap.str(id).is_empty(),
+        Value::List(id) => !heap.list(id).borrow().is_empty(),
+        Value::Hash(id) => !heap.hash(id).borrow().is_empty(),
+        _ => echo_truthy(v, heap),
+    }
+}
+
+fn as_int_value(v: Value, heap: &crate::value::Heap) -> Result<Value, String> {
+    match v {
+        Value::Bool(_) => Err("Cannot convert bool to int".into()),
+        Value::Int(i) => Ok(Value::Int(i)),
+        Value::Float(f) => {
+            if !f.is_finite() {
+                return Err(format!("Cannot convert value to int: {}", v.display(heap)));
+            }
+            Ok(Value::Int(f as i64))
+        }
+        Value::Str(id) => {
+            let text = heap.str(id).trim();
+            if text.is_empty() {
+                return Err(format!("Cannot convert value to int: {}", v.display(heap)));
+            }
+            let signed = text.starts_with('+') || text.starts_with('-');
+            let digits = if signed { &text[1..] } else { text };
+            if digits.is_empty() || !digits.chars().all(|c| c.is_ascii_digit()) {
+                return Err(format!("Cannot convert value to int: {}", v.display(heap)));
+            }
+            text.parse::<i64>()
+                .map(Value::Int)
+                .map_err(|_| format!("Cannot convert value to int: {}", v.display(heap)))
+        }
+        _ => Err(format!("Cannot convert value to int: {}", v.display(heap))),
+    }
+}
+
+fn as_float_value(v: Value, heap: &crate::value::Heap) -> Result<Value, String> {
+    match v {
+        Value::Bool(_) => Err("Cannot convert bool to float".into()),
+        Value::Int(i) => Ok(Value::Float(i as f64)),
+        Value::Float(f) => {
+            if !f.is_finite() {
+                return Err(format!("Cannot convert value to float: {}", v.display(heap)));
+            }
+            Ok(Value::Float(f))
+        }
+        Value::Str(id) => {
+            let text = heap.str(id).trim();
+            if text.is_empty() {
+                return Err(format!("Cannot convert value to float: {}", v.display(heap)));
+            }
+            let f: f64 = text
+                .parse()
+                .map_err(|_| format!("Cannot convert value to float: {}", v.display(heap)))?;
+            if !f.is_finite() {
+                return Err(format!("Cannot convert value to float: {}", v.display(heap)));
+            }
+            Ok(Value::Float(f))
+        }
+        _ => Err(format!("Cannot convert value to float: {}", v.display(heap))),
+    }
+}
+
+fn slice_value(
+    v: Value,
+    start: Value,
+    end: Value,
+    heap: &mut crate::value::Heap,
+) -> Result<Value, String> {
+    let begin = slice_bound(start)?;
+    let finish = slice_bound(end)?;
+    match v {
+        Value::List(id) => {
+            let segment = {
+                let xs = heap.list(id).borrow();
+                let length = xs.len();
+                if begin > length {
+                    return Err(format!(
+                        "slice() start {begin} out of range for length {length}"
+                    ));
+                }
+                if finish < begin || finish > length {
+                    return Err(format!(
+                        "slice() end {finish} out of range for length {length}"
+                    ));
+                }
+                xs[begin..finish].to_vec()
+            };
+            Ok(heap.alloc_list(segment))
+        }
+        Value::Str(id) => {
+            let chars: Vec<char> = heap.str(id).chars().collect();
+            let length = chars.len();
+            if begin > length {
+                return Err(format!(
+                    "slice() start {begin} out of range for length {length}"
+                ));
+            }
+            if finish < begin || finish > length {
+                return Err(format!(
+                    "slice() end {finish} out of range for length {length}"
+                ));
+            }
+            Ok(heap.alloc_str(chars[begin..finish].iter().collect::<String>()))
+        }
+        _ => Err("slice() can only be called on lists or strings".into()),
+    }
+}
+
+fn slice_bound(v: Value) -> Result<usize, String> {
+    match v {
+        Value::Int(i) if i >= 0 => Ok(i as usize),
+        Value::Int(_) => Err("slice() bound out of range".into()),
+        _ => Err("slice() start must be an integer".into()),
+    }
+}
+
+fn clone_value(v: Value, heap: &mut crate::value::Heap) -> Value {
+    match v {
+        Value::Null
+        | Value::Bool(_)
+        | Value::Int(_)
+        | Value::Float(_)
+        | Value::Function(_)
+        | Value::Builtin(_)
+        | Value::HostBuiltin(_) => v,
+        Value::Str(id) => heap.alloc_str(heap.str(id).to_string()),
+        Value::List(id) => {
+            let items: Vec<Value> = heap.list(id).borrow().iter().copied().collect();
+            let cloned: Vec<Value> = items
+                .iter()
+                .map(|item| clone_value(*item, heap))
+                .collect();
+            heap.alloc_list(cloned)
+        }
+        Value::Hash(id) => {
+            let pairs: Vec<(Rc<str>, Value)> = heap
+                .hash(id)
+                .borrow()
+                .iter()
+                .map(|(k, v)| (Rc::<str>::from(k.as_ref()), *v))
+                .collect();
+            let cloned: Vec<(Rc<str>, Value)> = pairs
+                .iter()
+                .map(|(k, val)| (Rc::<str>::from(k.as_ref()), clone_value(*val, heap)))
+                .collect();
+            heap.alloc_hash(cloned)
+        }
+        Value::Instance(id) => {
+            let class_id = heap.instance_class_id(id);
+            let items: Vec<Value> = heap.instance_fields(id).borrow().iter().copied().collect();
+            let cloned: Vec<Value> = items
+                .iter()
+                .map(|item| clone_value(*item, heap))
+                .collect();
+            heap.alloc_instance(class_id, cloned)
         }
     }
 }

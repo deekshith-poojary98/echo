@@ -9,7 +9,7 @@ Already in the language or CLI:
 - File modules: `import` / `export` (v0.3); nested / relative paths (**2.0.0**); cycle / resolver diagnostics polish (**2.0.1**); `std/…` install-tree path (**2.0.2**); std peels through `std/re` / `std/time` (**2.0.3**–**2.0.6**); prelude policy / `--require-std` (**2.0.7**; later default); docs / examples / playground (**2.0.8**); series close (**2.0.9**)
 - Learnability polish: diagnostics + REPL + smaller default prelude; think-aloud protocol for lessons 1–4 ([protocol](/project/think-aloud-lessons-1-4))
 - Learnability Next (**2.3.0**): `elang new`, `a[i] +=`, `if` expr, local inference, optional `;`, `--level 1..4`, profile notes, LSP completion + signature help, `fmt --diff` / `--write` (test DSL still held)
-- Native VM foundation (**3.0.0**): Rust bytecode VM + `--runtime native` (Python walker still default; full parity / default-native later)
+- Native VM (**3.0.0**): Rust bytecode VM + `--runtime native` with modules, classes, and Host builtin trampoline (Python walker still default; wheels / default-native in **3.1**)
 - REPL (`elang` with no file), `elang check`, `elang test`, `elang fmt`, `elang lint`, `elang builtins`, `elang std`, `elang lsp`, `elang ide`
 - Exact object types: `exact { ... }` (0.7.2)
 - Number literals `.5` / scientific form; multiline strings
@@ -32,9 +32,8 @@ Already in the language or CLI:
 
 | Version | Item | Status |
 | --- | --- | --- |
-| 3.0.0 | Spec + benches + Level-1+ Rust VM (`--runtime native`); fib/loop beat CPython | drafted / shipping |
-| 3.0.x | Modules / classes / full builtin surface; conformance vs python | open |
-| 3.1 | Default to native when parity green; maturin wheels; optional WASM | open |
+| 3.0.0 | Opt-in native VM: modules, classes, builtins trampoline, conformance / release gate | shipping |
+| 3.1 | Default to native; maturin wheels; optional WASM; remaining E3901 gaps | open |
 
 Details: [bytecode-vm](/project/bytecode-vm).
 
