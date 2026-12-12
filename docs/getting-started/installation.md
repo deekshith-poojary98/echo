@@ -87,7 +87,7 @@ elang --version
 **Success looks like this** (version number may match what you installed):
 
 ```text
-Echo 3.0.0
+Echo 3.1.0
 ```
 
 If you see that line, Echo is installed.

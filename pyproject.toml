@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "echolang"
-version = "3.0.0"
+version = "3.1.0"
 description = "Echo programming language interpreter"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -25,9 +25,7 @@ Repository = "https://github.com/deekshith-poojary98/echo"
 
 [project.optional-dependencies]
 dev = ["pytest>=8.0", "maturin>=1.7", "ruff>=0.8"]
-# echo-vm 3.0.0 is not on PyPI yet, so the extra must not pin an unpublished package.
-# Install the extension with maturin develop, or from a built wheel, after this extra.
-native = []
+native = ["echo-vm==3.1.0"]
 
 [project.scripts]
 echo = "echo.cli.main:main"

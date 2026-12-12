@@ -1,5 +1,16 @@
 # Changelog
 
+## 3.1.0
+
+Packaging release for the native VM, plus the audit fixes that followed 3.0.0.
+
+- `echo-vm` 3.1.0 is published with `echolang` 3.1.0.
+- `pip install "echolang[native]"` installs `echo-vm==3.1.0`.
+- Native runtime errors use the Python error codes and include file, line, column, and caret.
+- `elang check` reports statically decidable type errors, unknown methods, unknown class fields, constant division by zero, and constant out-of-range indexes.
+- Python recursion runs on a larger stack, so a few thousand frames complete before **E2797**.
+- Shipped `examples/` are `elang fmt`-clean.
+
 ## 3.0.0
 
 ### Breaking changes

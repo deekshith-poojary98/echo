@@ -244,6 +244,6 @@ fn py_to_value(obj: &Bound<'_, PyAny>, heap: &mut Heap) -> PyResult<Value> {
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(execute, m)?)?;
     m.add_function(wrap_pyfunction!(execute_quiet, m)?)?;
-    m.add("__version__", "3.0.0")?;
+    m.add("__version__", "3.1.0")?;
     Ok(())
 }

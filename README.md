@@ -77,11 +77,10 @@ elang path/to/file.echo
 CLI file runs default to **`--runtime auto`**: single-file programs use the Rust VM when `echo_vm` is installed; import graphs and native gaps fall back to the Python walker.
 
 ```bash
-pip install "echolang[native]"   # succeeds without the unpublished echo-vm package
-# then install the extension from a clone or a built wheel:
-# from a clone:
-pip install -e ".[dev]"
-maturin develop -m crates/echo-vm/Cargo.toml --features python --release
+pip install "echolang[native]"   # echolang plus the echo-vm wheel
+# from a clone, the extension can also be built locally:
+# pip install -e ".[dev]"
+# maturin develop -m crates/echo-vm/Cargo.toml --features python --release
 elang path/to/file.echo                 # auto
 elang --runtime python path/to/file.echo
 elang --runtime native path/to/file.echo  # strict

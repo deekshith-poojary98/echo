@@ -22,7 +22,7 @@ elang --runtime python path/to/file.echo
 
 Without the extension, `--runtime auto` uses python; `--runtime native` exits with **E3900**. Under `auto`, multi-file `import` graphs also use python (linker parity still growing); pass `--runtime native` to force the linked VM path.
 
-PyPI: install wheels with `pip install echo-vm` or `pip install "echolang[native]"` when published (CI: `.github/workflows/wheels.yml`).
+PyPI: install wheels with `pip install echo-vm` or `pip install "echolang[native]"`. CI builds the wheels in `.github/workflows/wheels.yml`.
 
 ## Testing (required after VM changes)
 
