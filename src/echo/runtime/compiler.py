@@ -450,10 +450,16 @@ class BytecodeCompiler:
             slot = self._local(locals_map, statement.name)
             self.chunk.emit(Op.STORE_LOCAL, line)
             self.chunk.emit_u16(slot)
+            class_name = None
             if isinstance(statement.declared_type, (TypeName, ClassType)):
                 type_name = statement.declared_type.name
                 if type_name in self._classes:
-                    self._local_class_types[statement.name] = type_name
+                    class_name = type_name
+            elif isinstance(statement.initializer, ClassConstruction):
+                if statement.initializer.class_name in self._classes:
+                    class_name = statement.initializer.class_name
+            if class_name is not None:
+                self._local_class_types[statement.name] = class_name
             return
         if isinstance(statement, AssignmentStatement):
             self._compile_expression(statement.value, locals_map)
@@ -1023,11 +1029,11 @@ class BytecodeCompiler:
             self.chunk.emit(Op.INDEX_GET, line)
             return
         if isinstance(expression, MemberExpression):
+            if self._try_compile_class_field_read(expression, locals_map, line):
+                return
             if expression.name == "length":
                 self._compile_expression(expression.object, locals_map)
                 self.chunk.emit(Op.LEN, line)
-                return
-            if self._try_compile_class_field_read(expression, locals_map, line):
                 return
             if self._try_compile_type_method_value(expression, locals_map, line):
                 return

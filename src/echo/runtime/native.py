@@ -11,7 +11,7 @@ from pathlib import Path
 from echo.runtime.compiler import NativeCompileError, compile_program
 from echo.runtime.host import Host
 from echo.runtime.linker import compile_and_link
-from echo.runtime.host_bridge import make_host_call
+from echo.runtime.host_bridge import ECHO_EXIT_MARKER, make_host_call
 from echo.semantics.analyzer import SemanticAnalyzer
 
 
@@ -83,6 +83,9 @@ def run_native_source(
             host_call=make_host_call(effective_host),
         )
     except RuntimeError as exc:
+        exit_code = _echo_exit_code(str(exc))
+        if exit_code is not None:
+            return exit_code, ""
         raise EchoRuntimeError(str(exc), code="E3902") from exc
     text = str(output)
     if not capture and text:
@@ -107,6 +110,9 @@ def run_native_path(
             host_call=make_host_call(effective_host),
         )
     except RuntimeError as exc:
+        exit_code = _echo_exit_code(str(exc))
+        if exit_code is not None:
+            return exit_code, ""
         raise EchoRuntimeError(str(exc), code="E3902") from exc
     text = str(output)
     if not capture and text:
@@ -149,8 +155,34 @@ def run_native_program(program: Program, *, host: Host | None = None) -> tuple[i
         host_call = make_host_call(effective_host)
         code, output = echo_vm.execute(chunk, host_call=host_call)
     except RuntimeError as exc:
+        exit_code = _echo_exit_code(str(exc))
+        if exit_code is not None:
+            return exit_code, ""
         raise EchoRuntimeError(str(exc), code="E3902") from exc
     return int(code), str(output)
+
+
+def _echo_exit_code(message: str) -> int | None:
+    """Recover exit() from a host-call error if the VM did not map it itself."""
+    idx = message.find(ECHO_EXIT_MARKER)
+    if idx < 0:
+        return None
+    rest = message[idx + len(ECHO_EXIT_MARKER) :]
+    token = []
+    if rest.startswith("-"):
+        token.append("-")
+        rest = rest[1:]
+    for char in rest:
+        if char.isdigit():
+            token.append(char)
+        else:
+            break
+    if not token or token == ["-"]:
+        return None
+    try:
+        return int("".join(token))
+    except ValueError:
+        return None
 
 
 __all__ = [

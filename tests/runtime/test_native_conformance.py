@@ -356,6 +356,18 @@ p.bump();
 say(p.x);
 """,
     ),
+    (
+        "classes_length_field",
+        """
+class Rect {
+  new { width: int; length: int; }
+}
+r: Rect = Rect { width: 3, length: 4 };
+say(r.length);
+r = Rect { width: 1, length: 2 };
+say(r.length);
+""",
+    ),
 ]
 
 @require_vm
@@ -417,3 +429,34 @@ def test_cli_runtime_native_flag(tmp_path):
     path.write_text("say(1 + 1);\n", encoding="utf-8")
     code = main([str(path), "--plain", "--runtime", "native"])
     assert code == 0
+
+
+@require_vm
+def test_auto_mkdir_then_fail_does_not_rerun_python(tmp_path):
+    from io import StringIO
+    from contextlib import redirect_stdout
+
+    from echo.cli.main import run_file
+    from echo.runtime.host import Host
+
+    target = tmp_path / "once"
+    path = tmp_path / "app.echo"
+    path.write_text(
+        f'mkdir("{target.as_posix()}");\nfail("boom");\n',
+        encoding="utf-8",
+    )
+    buf = StringIO()
+    with redirect_stdout(buf):
+        code = run_file(str(path), plain=True, host=Host(require_std=False), runtime="auto")
+    output = buf.getvalue()
+    assert code == 1
+    assert target.is_dir()
+    assert "already exists" not in output.lower()
+    assert "boom" in output.lower()
+
+
+@require_vm
+def test_native_exit_returns_status_without_python_rerun():
+    result = run_echo("say(\"bye\");\nexit(2);\n", host=Host(require_std=True), runtime="native")
+    assert result.exit_code == 2
+    assert "bye" in result.output

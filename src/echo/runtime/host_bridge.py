@@ -2,9 +2,14 @@
 
 from __future__ import annotations
 
+from echo.errors import EchoExit
 from echo.runtime.builtins import MUTATING_METHODS
 from echo.runtime.host import Host
 from echo.runtime.interpreter import Interpreter
+
+# Unique marker so python_api can turn host exit() into a VM exit code
+# without re-running the program on the Python walker.
+ECHO_EXIT_MARKER = "ECHO_EXIT:"
 
 # Interpreter paths that take a method receiver as `target` (not only args[0]).
 _TARGET_RECEIVER = MUTATING_METHODS | frozenset(
@@ -60,11 +65,14 @@ def make_host_call(host: Host):
         # Native compiles both `xs.pull()` and `pull(xs)` as HOST_CALL with
         # receiver/first arg leading. Prefer method-style target so mutating
         # builtins see a real receiver.
-        if args and name in _TARGET_RECEIVER:
-            return interp._invoke_builtin_values(name, args[0], args[1:], None)
-        return interp._invoke_builtin_values(name, None, args, None)
+        try:
+            if args and name in _TARGET_RECEIVER:
+                return interp._invoke_builtin_values(name, args[0], args[1:], None)
+            return interp._invoke_builtin_values(name, None, args, None)
+        except EchoExit as exc:
+            raise RuntimeError(f"{ECHO_EXIT_MARKER}{exc.code}") from exc
 
     return host_call
 
 
-__all__ = ["make_host_call"]
+__all__ = ["ECHO_EXIT_MARKER", "make_host_call"]

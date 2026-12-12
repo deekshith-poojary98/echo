@@ -22,14 +22,41 @@ fn execute(
         };
         match vm.execute_bytes_with_host(bytes, Some(&mut host_fn)) {
             Ok(code) => Ok((code, vm.output)),
-            Err(e) => Err(PyRuntimeError::new_err(e.to_string())),
+            Err(e) => {
+                if let Some(code) = echo_exit_code(&e.message) {
+                    Ok((code, vm.output))
+                } else {
+                    Err(PyRuntimeError::new_err(e.to_string()))
+                }
+            }
         }
     } else {
         match vm.execute_bytes(bytes) {
             Ok(code) => Ok((code, vm.output)),
-            Err(e) => Err(PyRuntimeError::new_err(e.to_string())),
+            Err(e) => {
+                if let Some(code) = echo_exit_code(&e.message) {
+                    Ok((code, vm.output))
+                } else {
+                    Err(PyRuntimeError::new_err(e.to_string()))
+                }
+            }
         }
     }
+}
+
+const ECHO_EXIT_MARKER: &str = "ECHO_EXIT:";
+
+fn echo_exit_code(message: &str) -> Option<i32> {
+    let idx = message.find(ECHO_EXIT_MARKER)?;
+    let rest = &message[idx + ECHO_EXIT_MARKER.len()..];
+    let token: String = rest
+        .chars()
+        .take_while(|c| *c == '-' || c.is_ascii_digit())
+        .collect();
+    if token.is_empty() || token == "-" {
+        return None;
+    }
+    token.parse().ok()
 }
 
 #[pyfunction]

@@ -144,9 +144,8 @@ def _run_native_source(
         _print_error(exc, source, plain)
         return 1
     except EchoError as exc:
-        # auto: any native surface/runtime gap → python walker
-        if not strict:
-            return None
+        # Runtime/parse/semantic errors already happened on native (host I/O
+        # included). Re-running on python would duplicate side effects.
         _print_error(exc, source, plain)
         return 1
 
@@ -234,11 +233,10 @@ def run_file(
                 if strict:
                     _print_error(exc, _error_source(exc, source), plain)
                     return 1
+                # auto: unsupported native surface → python walker
             except EchoError as exc:
-                if strict:
-                    _print_error(exc, _error_source(exc, source), plain)
-                    return 1
-                # auto: fall through to python
+                _print_error(exc, _error_source(exc, source), plain)
+                return 1
         elif use_native:
             code = _run_native_source(
                 source, str(file_path), plain=plain, host=host, strict=strict
