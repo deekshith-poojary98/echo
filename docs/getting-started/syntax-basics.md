@@ -4,7 +4,7 @@
 Start with [Lesson 1](/learn/first-program). This page is a compact syntax checklist for people who already know how to run Echo.
 :::
 
-Statements end with `;`. Blocks use `{ }`. Method calls chain with `.`.
+A trailing `;` is optional when a newline ends the statement. Blocks use `{ }`. Method calls chain with `.`.
 
 ## Basic Example
 
@@ -41,7 +41,7 @@ if value > 10 {
 big
 ```
 
-- Every normal statement ends with `;`.
+- A trailing `;` is optional when a newline ends the statement. The formatter still writes `;`.
 - `if`, `while`, `for`, `foreach`, and block-form `fn` use braces and do not take a trailing semicolon.
 - Whitespace is mostly ignored outside tokens.
 - Newlines improve readability; they are not syntax.
@@ -65,11 +65,12 @@ while true
     say("loop");
 ```
 
-### Treating newlines as statement terminators
+### Two statements on one line
+
+A newline can end a statement, so `;` may be omitted there. Two statements on the same line still need `;` between them.
 
 ```echo
-name: str = "Echo"
-age: int = 1;
+name: str = "Echo"; age: int = 1
 ```
 
 ### Treating `.` as property access on non-class values

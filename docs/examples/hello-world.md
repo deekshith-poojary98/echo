@@ -15,7 +15,7 @@ Hello, Echo!
 ## Notes
 
 - `say(...)` writes text to the screen (standard output).
-- A semicolon is required, even on one-liners.
+- A trailing semicolon is optional when a newline ends the statement.
 
 ## Common Mistakes
 

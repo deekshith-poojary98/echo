@@ -2,6 +2,12 @@
 
 ## 3.0.0
 
+### Breaking changes
+
+- CLI file runs default to `--runtime auto` instead of the Python tree-walker.
+- Peeled standard-library names are hidden from the default prelude since 2.3.0. Import them from `std/…`, or pass `--full-prelude` for the legacy names.
+- Untyped assignment such as `name = "x"` now declares the name by inference. In 2.2.1 the same statement raised `E1011: Variable 'name' is not declared`.
+
 Rust bytecode VM via CLI **`--runtime auto` (default)** when `echo_vm` is installed: single-file programs run native; import graphs and native gaps fall back to the Python walker. Strict `--runtime native` / force `--runtime python` remain. REPL stays on the Python tree-walker. WASM stays held.
 
 Runtime:
@@ -12,10 +18,15 @@ Runtime:
 - Modules: `import` / `export` → one linked chunk (local + `std/…`)
 - Classes: fields, methods/`this`, type methods, construction; `interface` / `implements` / `priv` / lambdas → **E3901** (auto falls back to python)
 - Default `--runtime auto`: native when `echo_vm` present; on missing extension or **E3901**, fall back to python; say output goes through Python stdout
-- Optional wheel package **`echo-vm`** (CI `.github/workflows/wheels.yml`); `echolang[native]` does not pin the unpublished package. Local `maturin develop` still works
+- Optional wheel package **`echo-vm`** (CI `.github/workflows/wheels.yml`). `echo-vm` is not on PyPI, so `echolang[native]` does not install it. Install the extension with `maturin develop` or from a built wheel.
 - Gates: `pytest -m native`, `python tools/native_release_gate.py`
 
 ## 2.3.0
+
+### Breaking changes
+
+- Peeled standard-library names are no longer in the default prelude. Import them from `std/…`, or pass `--full-prelude`.
+- Untyped assignment such as `name = "x"` declares the name by inference instead of raising `E1011`.
 
 Learnability Next + polish (X8 / X3 / X1 / X2 / X4 / X6 / X7 / L5). X5 test DSL stays held.
 

@@ -26,9 +26,17 @@ elang --runtime python program.echo
 
 Default runtime is `--runtime auto`: a single-file program uses the Rust VM when `echo_vm` is installed, and otherwise the Python tree-walker. `--runtime native` compiles the analyzed AST to bytecode and runs the Rust VM (**3.0.0**). Unsupported constructs abort with **E3901**. Under `auto`, fallback to Python happens only before native execution starts (missing extension, import graphs, or **E3901**). A native runtime error is reported and the program is not run again. Build the extension with maturin — [native VM dev](/project/native-vm-dev).
 
-`say` writes to stdout. `eprint` writes to stderr. Diagnostics are printed separately from program output.
+`say` writes to stdout. `eprint` writes to stderr. Diagnostics, including errors, hints, and stack dumps, are written to stdout with the rest of the command output. stderr stays unused for those diagnostics.
 
 Echo requires Python **3.10 or newer**. CI runs the test suite on Python 3.11 and builds docs with Python 3.12.
+
+### Check without running
+
+```bash
+elang check program.echo
+```
+
+`check` reports parse errors and static semantic errors, then exits without running the program. Static checks include undefined names, arity, argument and return types, `use mut`, const mutation, imports, redeclaration, operand types known from literals or declarations, methods that do not fit a declared receiver, unknown method names, unknown class fields, constant division or modulo by zero, constant out-of-range indexes, and constant `+=` type mismatches. Errors that depend on values known only while the program runs are left to execution.
 
 ### Plain output mode
 
@@ -268,6 +276,8 @@ elang fmt program.echo --plain
 ```
 
 Rewrites sources in place to the canonical layout (4-space indent, comments kept, `else if` flattening, parentheses from operator precedence).
+
+Shipped files under `examples/` are kept `elang fmt`-clean. `elang fmt --check examples/` exits 0 when they match the formatter.
 
 - Directory → recursive `*.echo`.
 - `--check`: print paths that would change, exit 1; clean → silence, exit 0.

@@ -16,31 +16,32 @@ What you see → What it means → Why → How to fix → Try again
 
 ### What you see
 
-A message like: `Expected ;, got end of input` (or similar).
+A message like: `Expected ;, got '...'` when two statements share one line.
 
 ### What it means
 
-Echo reached the end of an instruction and did not find `;`.
+`;` is optional when a newline ends the statement. It is still required between statements on the same line.
 
 ### Why it happened
 
-You wrote something like:
+You wrote two statements on one line without `;`:
 
 ```echo
-say("Hello, Echo!")
+say("Hello, Echo!") say("Again")
 ```
 
 ### How to fix
 
-Add `;` at the end:
+Put the statements on separate lines, or add `;` between them:
 
 ```echo
-say("Hello, Echo!");
+say("Hello, Echo!")
+say("Again")
 ```
 
 ### Try again
 
-Run the fixed program. You should see `Hello, Echo!`.
+Run the fixed program. You should see both lines.
 
 ---
 

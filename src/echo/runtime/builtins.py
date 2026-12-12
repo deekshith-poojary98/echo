@@ -738,7 +738,7 @@ def do_clone(
     _memo: dict[int, object] | None = None,
 ) -> object:
     try:
-        return _clone_value(value, location, {} if _memo is None else _memo)
+        return _clone_value(value, location, {} if _memo is None else _memo, 0)
     except RecursionError as exc:
         raise EchoRuntimeError(
             "Cannot clone a value nested too deeply",
@@ -751,7 +751,14 @@ def _clone_value(
     value: object,
     location: SourceLocation | None,
     memo: dict[int, object],
+    depth: int = 0,
 ) -> object:
+    if depth > 200:
+        raise EchoRuntimeError(
+            "Cannot clone a value nested too deeply",
+            location,
+            code="E2609",
+        )
     if isinstance(value, bool) or value is None or isinstance(value, (int, float, str)):
         return value
 
@@ -763,14 +770,14 @@ def _clone_value(
     if isinstance(value, list):
         cloned: list = []
         memo[object_id] = cloned
-        cloned.extend(_clone_value(item, location, memo) for item in value)
+        cloned.extend(_clone_value(item, location, memo, depth + 1) for item in value)
         return cloned
 
     if isinstance(value, dict):
         cloned_hash: dict = {}
         memo[object_id] = cloned_hash
         for key, item in value.items():
-            cloned_hash[key] = _clone_value(item, location, memo)
+            cloned_hash[key] = _clone_value(item, location, memo, depth + 1)
         return cloned_hash
 
     from echo.runtime.instances import ClassInstance
@@ -780,7 +787,7 @@ def _clone_value(
         cloned_instance = ClassInstance(value.class_name, fields, value.record)
         memo[object_id] = cloned_instance
         for key, item in value.fields.items():
-            fields[key] = _clone_value(item, location, memo)
+            fields[key] = _clone_value(item, location, memo, depth + 1)
         return cloned_instance
 
     raise EchoTypeError(

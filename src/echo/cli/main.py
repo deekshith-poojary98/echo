@@ -617,7 +617,14 @@ def _repl_source_incomplete(source: str) -> bool:
 
 
 def _main_check(argv: list[str]) -> int:
-    parser = argparse.ArgumentParser(prog="echo check", description="Analyze Echo source files without running them")
+    parser = argparse.ArgumentParser(
+        prog="echo check",
+        description=(
+            "Analyze Echo source files without running them. "
+            "Reports parse and static semantic errors, including literal type errors, "
+            "unknown methods, field names, constant division by zero, and constant indexes."
+        ),
+    )
     parser.add_argument("paths", nargs="*", help="Files or directories of .echo sources")
     parser.add_argument("--plain", action="store_true", help="Disable Rich styling and use plain text output")
     _add_prelude_policy_args(parser)

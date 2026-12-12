@@ -1,11 +1,9 @@
 // LeetCode 21: Merge Two Sorted Lists
 // Echo representation: linked lists are modeled as plain sorted lists.
-
 fn merge_two_sorted_lists(list1: list, list2: list) -> list {
     i: int = 0;
     j: int = 0;
     merged: list = [];
-
     while i < list1.length() && j < list2.length() {
         if list1[i] <= list2[j] {
             merged.push(list1[i]);
@@ -15,12 +13,10 @@ fn merge_two_sorted_lists(list1: list, list2: list) -> list {
             j = j + 1;
         }
     }
-
     merged.merge(list1[i:]);
     merged.merge(list2[j:]);
     return merged;
 }
-
 say(merge_two_sorted_lists([1, 2, 4], [1, 3, 4]));
 say(merge_two_sorted_lists([], []));
 say(merge_two_sorted_lists([], [0]));

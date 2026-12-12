@@ -1,25 +1,18 @@
 // LeetCode 14: Longest Common Prefix
-
 fn longest_common_prefix(strs: list) -> str {
     if strs.length() == 0 {
         return "";
     }
-
     first: str = strs[0];
     i: int = 0;
-
     while i < first.length() {
         ch: str = first[i];
-        if !strs.every(fn(s: str) -> bool {
-            return i < s.length() && s[i] == ch;
-        }) {
+        if !strs.every(fn(s: str) -> bool { return i < s.length() && s[i] == ch; }) {
             return first[:i];
         }
         i = i + 1;
     }
-
     return first;
 }
-
 say("[", longest_common_prefix(["flower", "flow", "flight"]), "]");
 say("[", longest_common_prefix(["dog", "racecar", "car"]), "]");

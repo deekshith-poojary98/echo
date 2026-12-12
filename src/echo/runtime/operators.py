@@ -90,7 +90,13 @@ def _comparable(left: object, right: object) -> bool:
 def echo_equal(left: object, right: object) -> bool:
     seen: set[tuple[int, int]] = set()
 
-    def eq(a: object, b: object) -> bool:
+    def eq(a: object, b: object, depth: int = 0) -> bool:
+        if depth > 200:
+            raise EchoRuntimeError(
+                "Cannot compare values nested too deeply",
+                None,
+                code="E2104",
+            )
         if a is b:
             return True
         if isinstance(a, bool) or isinstance(b, bool):
@@ -102,7 +108,7 @@ def echo_equal(left: object, right: object) -> bool:
             if pair in seen:
                 return True
             seen.add(pair)
-            return all(eq(left_item, right_item) for left_item, right_item in zip(a, b))
+            return all(eq(left_item, right_item, depth + 1) for left_item, right_item in zip(a, b))
         if isinstance(a, dict) and isinstance(b, dict):
             if a.keys() != b.keys():
                 return False
@@ -110,7 +116,7 @@ def echo_equal(left: object, right: object) -> bool:
             if pair in seen:
                 return True
             seen.add(pair)
-            return all(eq(a[key], b[key]) for key in a)
+            return all(eq(a[key], b[key], depth + 1) for key in a)
         if isinstance(a, ClassInstance) and isinstance(b, ClassInstance):
             if a.record is not None and b.record is not None:
                 if a.record is not b.record:
@@ -123,7 +129,7 @@ def echo_equal(left: object, right: object) -> bool:
             if pair in seen:
                 return True
             seen.add(pair)
-            return all(eq(a.fields[key], b.fields[key]) for key in a.fields)
+            return all(eq(a.fields[key], b.fields[key], depth + 1) for key in a.fields)
         return a == b
 
     try:

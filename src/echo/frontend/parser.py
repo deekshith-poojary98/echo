@@ -1550,8 +1550,21 @@ class Parser:
         if self._asi_inserts_semicolon():
             return None
         help_text = "You may be missing a semicolon ';' at the end of the previous statement."
-        if token.lexeme == "test" or (token.type == TokenType.IDENTIFIER and token.lexeme == "test"):
-            help_text = "The 'test \"name\" { }' form is not part of this language level; use fn testName() { }."
+        previous = self._previous_non_comment()
+        held_test = (
+            token.lexeme == "test"
+            or (token.type == TokenType.IDENTIFIER and token.lexeme == "test")
+            or (
+                previous is not None
+                and previous.lexeme == "test"
+                and token.type == TokenType.STRING
+            )
+        )
+        if held_test:
+            help_text = (
+                "The 'test \"name\" { }' form is not supported. "
+                "Use elang test with *_test.echo files and functions named fn testName() { }."
+            )
         if token.type == TokenType.EOF:
             raise ParseError("Expected ;, got end of input", token.location, help_text=help_text, code="E0001")
         raise ParseError(f"Expected ;, got '{token.lexeme}'", token.location, help_text=help_text, code="E0001")

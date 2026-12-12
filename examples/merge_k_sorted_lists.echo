@@ -1,11 +1,9 @@
 // LeetCode 23: Merge k Sorted Lists
 // Echo representation: linked lists are modeled as plain sorted lists.
-
 fn merge_two(a: list, b: list) -> list {
     i: int = 0;
     j: int = 0;
     merged: list = [];
-
     while i < a.length() && j < b.length() {
         if a[i] <= b[j] {
             merged.push(a[i]);
@@ -15,20 +13,16 @@ fn merge_two(a: list, b: list) -> list {
             j = j + 1;
         }
     }
-
     merged.merge(a[i:]);
     merged.merge(b[j:]);
     return merged;
 }
-
 fn merge_k_lists(lists: list) -> list {
     if lists.length() == 0 {
         return [];
     }
-
     return lists.reduce([], merge_two);
 }
-
 say(merge_k_lists([[1, 4, 5], [1, 3, 4], [2, 6]]));
 say(merge_k_lists([]));
 say(merge_k_lists([[]]));

@@ -4,42 +4,25 @@
 //   ECHO_REPORT=report.json echo examples/json_report.echo -- examples/sample_jobs.json
 //
 // args() / envOr pick the input. A second arg or ECHO_REPORT writes the summary.
-
 import args from "std/os";
 import envOr from "std/os";
 import parseJson from "std/json";
 import writeJson from "std/json";
 import readFile from "std/fs";
 import writeFile from "std/fs";
-
 flags: list = args();
 input_path: str = envOr("ECHO_INPUT", "examples/sample_jobs.json");
 if flags.length() > 0 {
     input_path = flags[0];
 }
-
 data: dynamic = parseJson(readFile(input_path));
 jobs: list = data["jobs"];
-
-passed: int = jobs.filter(fn(job: hash) -> bool {
-    return job["status"] == "pass";
-}).length();
+passed: int = jobs.filter(fn(job: hash) -> bool { return job["status"] == "pass"; }).length();
 failed: int = jobs.length() - passed;
-total_ms: int = jobs.reduce(0, fn(acc: int, job: hash) -> int {
-    return acc + job["ms"];
-});
-
-summary: hash = {
-    suite: data["suite"],
-    jobs: jobs.length(),
-    passed: passed,
-    failed: failed,
-    total_ms: total_ms
-};
-
+total_ms: int = jobs.reduce(0, fn(acc: int, job: hash) -> int { return acc + job["ms"]; });
+summary: hash = {suite: data["suite"], jobs: jobs.length(), passed: passed, failed: failed, total_ms: total_ms};
 report: str = writeJson(summary);
 say(report);
-
 out_path: str = envOr("ECHO_REPORT", "");
 if flags.length() > 1 {
     out_path = flags[1];

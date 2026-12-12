@@ -3,7 +3,6 @@ class Bank {
     new {
         availableBalance: float = 0.0;
     }
-
     fn depositAmount(this, amount: float) -> void {
         if amount <= 0.0 {
             say("Invalid amount. Enter a positive number.");
@@ -13,7 +12,6 @@ class Bank {
         say("Deposited $${amount}.");
         this.showBalance();
     }
-
     fn withdrawAmount(this, amount: float) -> void {
         if amount <= 0.0 {
             say("Invalid amount. Enter a positive number.");
@@ -27,18 +25,14 @@ class Bank {
         say("Withdrew $${amount}.");
         this.showBalance();
     }
-
     fn showBalance(this) -> void {
         say("Available balance: $${this.availableBalance}");
     }
 }
-
 bank: Bank = Bank {};
 say("Commands: deposit, withdraw, balance, exit (or d / w / b / q)");
-
 while true {
     choice: str = ask("> ").trim().lowerCase();
-
     if choice == "deposit" || choice == "d" {
         amount: float = ask("Amount to deposit: ").trim().asFloatOr(0.0);
         bank.depositAmount(amount);

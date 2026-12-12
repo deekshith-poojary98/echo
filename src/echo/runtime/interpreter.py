@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import sys
+import threading
 from dataclasses import dataclass
 from functools import cmp_to_key
 
@@ -231,6 +232,44 @@ class Interpreter:
         self.prelude_names = prelude_builtin_names(require_std=self.host.require_std)
 
     def execute(self, program: Program, env: Environment | None = None) -> None:
+        if not getattr(self, "_deep_stack", False):
+            self._execute_on_deep_stack(program, env)
+            return
+        self._execute_body(program, env)
+
+    def _execute_on_deep_stack(self, program: Program, env: Environment | None) -> None:
+        """Run interpretation on a larger stack so recursion can go past ~150 frames."""
+        box: dict[str, BaseException] = {}
+
+        def target() -> None:
+            self._deep_stack = True
+            previous = sys.getrecursionlimit()
+            try:
+                sys.setrecursionlimit(max(previous, 30000))
+                self._execute_body(program, env)
+            except BaseException as exc:  # noqa: BLE001 — re-raise on the caller thread
+                box["error"] = exc
+            finally:
+                sys.setrecursionlimit(previous)
+                self._deep_stack = False
+
+        try:
+            threading.stack_size(64 * 1024 * 1024)
+        except (ValueError, RuntimeError):
+            self._execute_body(program, env)
+            return
+        worker = threading.Thread(target=target, name="echo-interpreter")
+        worker.start()
+        worker.join()
+        try:
+            threading.stack_size(0)
+        except (ValueError, RuntimeError):
+            pass
+        error = box.get("error")
+        if error is not None:
+            raise error
+
+    def _execute_body(self, program: Program, env: Environment | None = None) -> None:
         self._abort_frames = None
         self.global_env = env or Environment()
         try:
@@ -1660,9 +1699,8 @@ class Interpreter:
                 raise ArgumentError("readLine() takes no arguments", location, code="E2807")
             return do_read_line(args, location)
         from echo.core.suggest import did_you_mean
-        from echo.runtime.builtins import builtin_names
 
-        hint = did_you_mean(method, builtin_names())
+        hint = did_you_mean(method, _method_candidates(target))
         raise EchoRuntimeError(f"Unknown method: {method}", location, help_text=hint, code="E2616")
 
     def _order(self, target: list, args: list[object], env: Environment, location: SourceLocation) -> list:
@@ -2427,6 +2465,24 @@ class Interpreter:
             at = f" at {frame.call_site}" if frame.call_site is not None else ""
             lines.append(f"in {frame.name}{at}")
         return lines
+
+
+def _method_candidates(target: object) -> tuple[str, ...]:
+    if isinstance(target, str):
+        return (
+            "trim", "upperCase", "lowerCase", "length", "reverse", "format", "clone",
+            "split", "replace", "contains", "slice", "startsWith", "endsWith", "indexOf",
+            "lastIndexOf", "repeat", "padStart", "padEnd", "replaceFirst",
+        )
+    if isinstance(target, list):
+        return (
+            "length", "reverse", "clone", "countOf", "find", "push", "empty", "insertAt",
+            "pull", "removeValue", "order", "merge", "contains", "slice", "join", "map",
+            "filter", "unique", "flatten",
+        )
+    if isinstance(target, dict):
+        return ("length", "keys", "values", "pairs", "clone", "merge", "wipe", "take", "ensure", "has")
+    return ("type", "asString", "asInt", "asFloat", "asBool", "clone")
 
 
 def _first(args: list[object], method: str, location: SourceLocation) -> object:

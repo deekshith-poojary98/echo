@@ -108,16 +108,17 @@ while i <= 2 {
 ### 7. Missing semicolon
 
 ```echo
-say("Hello, Echo!")
+say("Hello, Echo!") say("Again")
 ```
 
-**Task:** Make it run. Hint: instructions end with `;`.
+**Task:** Make it run. Hint: a newline can end a statement, and `;` is still required between statements on the same line.
 
 <details>
 <summary>Fixed</summary>
 
 ```echo
-say("Hello, Echo!");
+say("Hello, Echo!")
+say("Again")
 ```
 
 </details>

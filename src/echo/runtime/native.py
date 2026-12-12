@@ -87,7 +87,7 @@ def run_native_source(
         exit_code = _echo_exit_code(str(exc))
         if exit_code is not None:
             return exit_code, ""
-        raise _native_runtime_error(str(exc), filename) from exc
+        raise _native_runtime_error(str(exc), filename, source) from exc
     text = str(output)
     if not capture and text and False:
         _emit_native_stdout(text)
@@ -115,7 +115,12 @@ def run_native_path(
         exit_code = _echo_exit_code(str(exc))
         if exit_code is not None:
             return exit_code, ""
-        raise _native_runtime_error(str(exc), str(path)) from exc
+        source = ""
+        try:
+            source = Path(path).read_text(encoding="utf-8")
+        except OSError:
+            source = ""
+        raise _native_runtime_error(str(exc), str(path), source) from exc
     text = str(output)
     return int(code), text
 
@@ -162,7 +167,7 @@ def run_native_program(program: Program, *, host: Host | None = None) -> tuple[i
     return int(code), str(output)
 
 
-def _native_runtime_error(message: str, filename: str) -> EchoRuntimeError:
+def _native_runtime_error(message: str, filename: str, source: str = "") -> EchoRuntimeError:
     """Map a VM failure onto an Echo diagnostic with file and line."""
     from echo.errors import SourceLocation
     import re
@@ -178,13 +183,37 @@ def _native_runtime_error(message: str, filename: str) -> EchoRuntimeError:
     code = "E3902"
     lowered = text.lower()
     if "index out of range" in lowered:
-        code = "E2501"
+        code = "E2715"
+    elif "modulo by zero" in lowered or "remainder by zero" in lowered:
+        code = "E2103"
     elif "division by zero" in lowered or "divide by zero" in lowered:
-        code = "E2401"
+        code = "E2102"
+        if text.strip().lower() == "division by zero":
+            text = "integer division by zero"
+    elif "nested too deeply" in lowered or "stack overflow" in lowered or "call stack" in lowered:
+        code = "E2797"
+        text = "Call stack nested too deeply"
     elif "not defined" in lowered:
         code = "E1002"
-    location = SourceLocation(line or 1, 1, filename) if line or filename else None
+    column = _native_column(source, line, code)
+    location = SourceLocation(line or 1, column, filename) if line or filename else None
     return EchoRuntimeError(text, location, code=code)
+
+
+def _native_column(source: str, line: int, code: str) -> int:
+    if not source or line < 1:
+        return 1
+    lines = source.splitlines()
+    if line > len(lines):
+        return 1
+    text = lines[line - 1]
+    marker = {"E2102": "/", "E2103": "%", "E2715": "["}.get(code)
+    if marker:
+        found = text.find(marker)
+        if found >= 0:
+            return found + 1
+    stripped = len(text) - len(text.lstrip())
+    return stripped + 1 if text.strip() else 1
 
 
 def _echo_exit_code(message: str) -> int | None:

@@ -33,7 +33,9 @@ def parse_json(text: object, location: SourceLocation | None = None) -> object:
     try:
         # json.loads and json_to_echo both recurse; a JSON bomb of nested
         # arrays/objects raises RecursionError instead of JSONDecodeError.
-        return json_to_echo(json.loads(text), location)
+        parsed = json_to_echo(json.loads(text), location)
+        _reject_deep_json(parsed, location)
+        return parsed
     except json.JSONDecodeError as exc:
         raise EchoRuntimeError(f"Invalid JSON: {exc.msg}", location, code="E2805") from exc
     except RecursionError as exc:
@@ -55,6 +57,17 @@ def write_json(value: object, location: SourceLocation | None = None) -> str:
         ) from exc
     except (TypeError, ValueError) as exc:
         raise EchoRuntimeError("Cannot write value as JSON", location, code="E2806") from exc
+
+
+def _reject_deep_json(value: object, location: SourceLocation | None, depth: int = 0) -> None:
+    if depth > 200:
+        raise EchoRuntimeError("JSON is nested too deeply", location, code="E2805")
+    if isinstance(value, list):
+        for item in value:
+            _reject_deep_json(item, location, depth + 1)
+    elif isinstance(value, dict):
+        for item in value.values():
+            _reject_deep_json(item, location, depth + 1)
 
 
 def json_to_echo(raw: object, location: SourceLocation | None = None) -> object:
@@ -82,7 +95,18 @@ def json_to_echo(raw: object, location: SourceLocation | None = None) -> object:
     raise EchoRuntimeError("Unsupported JSON value", location, code="E2806")
 
 
-def echo_to_json(value: object, location: SourceLocation | None = None, seen: set[int] | None = None) -> object:
+def echo_to_json(
+    value: object,
+    location: SourceLocation | None = None,
+    seen: set[int] | None = None,
+    depth: int = 0,
+) -> object:
+    if depth > 200:
+        raise EchoRuntimeError(
+            "Cannot write a value nested too deeply as JSON",
+            location,
+            code="E2806",
+        )
     if value is None or isinstance(value, (bool, str)):
         return value
     if isinstance(value, int) and not isinstance(value, bool):
@@ -99,8 +123,8 @@ def echo_to_json(value: object, location: SourceLocation | None = None, seen: se
         tracking.add(ident)
         try:
             if isinstance(value, list):
-                return [echo_to_json(item, location, tracking) for item in value]
-            return {str(key): echo_to_json(item, location, tracking) for key, item in value.items()}
+                return [echo_to_json(item, location, tracking, depth + 1) for item in value]
+            return {str(key): echo_to_json(item, location, tracking, depth + 1) for key, item in value.items()}
         finally:
             tracking.remove(ident)
     raise EchoTypeError(

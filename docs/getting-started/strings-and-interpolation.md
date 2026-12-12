@@ -37,6 +37,9 @@ Hello, Echo!
 ```
 
 ## Notes
+
+String `length()`, indexing, and `reverse()` use Unicode code points. A character such as `🌍` is one code point. A base letter plus a combining mark is more than one code point. Grapheme clusters are not a separate unit.
+
 ### Quotes
 Both styles work:
 

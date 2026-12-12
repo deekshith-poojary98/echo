@@ -1,16 +1,7 @@
 // LeetCode 25: Reverse Nodes in k-Group
 // Echo representation: linked list is modeled as a plain list.
-
 fn reverse_k_group(head: list, k: int) -> list {
-    return head.chunk(k).flatMap(fn(group: list) -> list {
-        if group.length() < k {
-            return group;
-        }
-        reversed: list = group.clone();
-        reversed.reverse();
-        return reversed;
-    });
+    return head.chunk(k).flatMap(fn(group: list) -> list { if group.length() < k { return group; } reversed: list = group.clone(); reversed.reverse(); return reversed; });
 }
-
 say(reverse_k_group([1, 2, 3, 4, 5], 2));
 say(reverse_k_group([1, 2, 3, 4, 5], 3));

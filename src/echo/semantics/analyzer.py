@@ -95,10 +95,44 @@ from echo.semantics.levels import feature_allowed, feature_help
 from echo.semantics.symbols import Symbol, SymbolKind
 
 
+_MISSING = object()
+
+
 def _typed_name(name: str) -> str:
     if name == "return value" or name.startswith("argument "):
         return name
     return f"variable '{name}'"
+
+
+_STRING_METHODS = frozenset({
+    "trim", "upperCase", "lowerCase", "length", "reverse", "format", "clone",
+    "split", "replace", "contains", "slice", "startsWith", "endsWith", "indexOf",
+    "lastIndexOf", "repeat", "padStart", "padEnd", "replaceFirst", "regexMatch",
+    "regexFind", "regexReplace", "regexSplit", "asInt", "asFloat", "asBool",
+    "asString", "type", "default", "trace",
+})
+_LIST_METHODS = frozenset({
+    "length", "reverse", "clone", "countOf", "find", "push", "empty", "insertAt",
+    "pull", "removeValue", "order", "merge", "contains", "slice", "join", "map",
+    "mapValues", "filter", "flatMap", "forEach", "reduce", "some", "every",
+    "findIndex", "zip", "unique", "flatten", "partition", "chunk", "asString",
+    "type", "default", "trace", "indexOf",
+})
+_HASH_METHODS = frozenset({
+    "length", "keys", "values", "pairs", "clone", "merge", "wipe", "take",
+    "take_last", "ensure", "has", "filter", "mapValues", "asString", "type",
+    "default", "trace",
+})
+_NUMBER_METHODS = frozenset({
+    "asInt", "asFloat", "asBool", "asString", "type", "default", "trace", "abs",
+    "floor", "ceil",
+})
+_METHOD_TYPE_ERRORS = {
+    "upperCase": ("str", "upperCase() can only be called on strings", "E2305"),
+    "lowerCase": ("str", "lowerCase() can only be called on strings", "E2305"),
+    "trim": ("str", "trim() can only be called on strings", "E2305"),
+    "push": ("list", "push() can only be called on lists", "E2305"),
+}
 
 
 _PEELED_MODULES = {
@@ -172,7 +206,10 @@ class SemanticAnalyzer:
         self._dependencies: Mapping[str, ModuleSymbols] = {}
         self._pending_exports: list[ExportDeclaration] = []
         self._return_types: list[TypeAnnotation | None] = []
+        self._function_names: list[str] = []
         self._enclosing_class: ClassType | None = None
+        self._const_values: dict[tuple[int, str], object] = {}
+        self._const_shapes: dict[tuple[int, str], object] = {}
 
     def analyze(
         self,
@@ -188,7 +225,10 @@ class SemanticAnalyzer:
         self._dependencies = dependencies or {}
         self._pending_exports = []
         self._return_types = []
+        self._function_names = []
         self._enclosing_class = None
+        self._const_values = {}
+        self._const_shapes = {}
         if scope is None:
             scope = self.module_scope(program.location)
         try:
@@ -319,6 +359,7 @@ class SemanticAnalyzer:
                 const=statement.const,
             )
             scope.define(symbol)
+            self._remember_constant(scope, statement.name, statement.initializer)
             if scope.parent is None:
                 self._record(symbol)
         elif isinstance(statement, DestructureDeclaration):
@@ -355,10 +396,12 @@ class SemanticAnalyzer:
                     const=False,
                 )
                 scope.define(symbol)
+                self._remember_constant(scope, statement.name, statement.value)
                 if scope.parent is None:
                     self._record(symbol)
             else:
                 statement.inferred_type = None
+                self._forget_constant(scope, statement.name)
                 self._require_assignable(statement.name, statement, scope)
                 self._require_outer_mut(statement.name, statement, scope)
                 self._check_typed_binding(
@@ -369,10 +412,12 @@ class SemanticAnalyzer:
                     statement.name,
                 )
         elif isinstance(statement, CompoundAssignment):
+            self._forget_constant(scope, statement.name)
             self._expression(statement.value, scope)
             self._require_assignable(statement.name, statement, scope)
             self._require_outer_mut(statement.name, statement, scope)
         elif isinstance(statement, IndexAssignment):
+            self._forget_constant(scope, statement.name)
             self._require_variable(statement.name, statement, scope)
             self._require_not_const_mutation(statement.name, statement, scope)
             self._require_outer_mut(statement.name, statement, scope)
@@ -386,6 +431,8 @@ class SemanticAnalyzer:
             for index in statement.indices:
                 self._expression(index, scope)
             self._expression(statement.value, scope)
+            self._check_index_compound(statement, scope)
+            self._forget_constant(scope, statement.name)
         elif isinstance(statement, MemberAssignment):
             self._expression(statement.object, scope)
             self._expression(statement.value, scope)
@@ -962,6 +1009,7 @@ class SemanticAnalyzer:
                 )
 
         self._return_types.append(return_type)
+        self._function_names.append(name)
         try:
             if inline:
                 assert isinstance(body, Expression)
@@ -972,6 +1020,7 @@ class SemanticAnalyzer:
                 self._statements(body, function_scope)
         finally:
             self._return_types.pop()
+            self._function_names.pop()
 
     def _expression(self, expression: Expression, scope: Scope) -> None:
         if isinstance(expression, VariableExpression):
@@ -987,6 +1036,7 @@ class SemanticAnalyzer:
         elif isinstance(expression, BinaryExpression):
             self._expression(expression.left, scope)
             self._expression(expression.right, scope)
+            self._check_binary_static(expression, scope)
         elif isinstance(expression, UnaryExpression):
             self._expression(expression.operand, scope)
         elif isinstance(expression, CallExpression):
@@ -1085,6 +1135,8 @@ class SemanticAnalyzer:
             self._check_const_mutation_call(expression, scope)
             for argument in expression.arguments:
                 self._expression(argument.value, scope)
+            if isinstance(expression.callee, MemberExpression):
+                self._check_method_static(expression.callee, scope)
         elif isinstance(expression, MemberExpression):
             unbound = self._unbound_class_method_type(expression, scope)
             if unbound is not None:
@@ -1138,6 +1190,21 @@ class SemanticAnalyzer:
                             expression.location,
                             scope,
                         )
+                    elif (
+                        expression.name not in owner.setters
+                        and expression.name != "clone"
+                    ):
+                        candidates = (
+                            list(owner.fields)
+                            + list(owner.methods)
+                            + list(owner.getters)
+                        )
+                        raise SemanticError(
+                            f"Unknown field '{expression.name}' on {owner.name}",
+                            expression.location,
+                            help_text=did_you_mean(expression.name, candidates),
+                            code="E2704",
+                        )
         elif isinstance(expression, ClassConstruction):
             class_type = scope.classes.get(expression.class_name)
             if class_type is None:
@@ -1175,6 +1242,7 @@ class SemanticAnalyzer:
         elif isinstance(expression, IndexExpression):
             self._expression(expression.target, scope)
             self._expression(expression.index, scope)
+            self._check_index_static(expression, scope)
         elif isinstance(expression, IfExpression):
             self._require_feature("if", expression.location)
             self._expression(expression.condition, scope)
@@ -1233,6 +1301,13 @@ class SemanticAnalyzer:
             bind_arguments(symbol.name, parameters, expression.arguments, expression.location)
         except ArgumentError as exc:
             raise SemanticError(exc.message, expression.location, help_text=exc.help_text, code=exc.code) from exc
+        self._function_names.append(symbol.name)
+        try:
+            self._check_call_argument_types(symbol, expression, scope, parameters)
+        finally:
+            self._function_names.pop()
+
+    def _check_call_argument_types(self, symbol: Symbol, expression: CallExpression, scope: Scope, parameters) -> None:
         types = symbol.param_types or []
         type_by_name = {
             name: types[index]
@@ -1335,7 +1410,7 @@ class SemanticAnalyzer:
                 non_fn = [m for m in expected.members if not isinstance(m, FunctionType)]
                 if not non_fn:
                     raise SemanticError(
-                        f"Cannot assign fn to {format_type(expected)} {_typed_name(name)}",
+                        self._mismatch_message("fn", format_type(expected), name),
                         location,
                         code="E2001",
                     )
@@ -1377,7 +1452,7 @@ class SemanticAnalyzer:
         if signature is None:
             return
         raise SemanticError(
-            f"Cannot assign fn to {format_type(expected)} {_typed_name(name)}",
+            self._mismatch_message("fn", format_type(expected), name),
             location,
             code="E2001",
         )
@@ -1856,8 +1931,7 @@ class SemanticAnalyzer:
                             and not type_assignable(actual, expected)
                         ):
                             raise SemanticError(
-                                f"Cannot assign {format_type(actual)} to {format_type(expected)} "
-                                f"variable '{field.name}'",
+                                self._mismatch_message(format_type(actual), format_type(expected), field.name),
                                 location,
                                 help_text="An open hash type is not assignable to an exact type "
                                 "(it might have extra fields).",
@@ -1923,7 +1997,7 @@ class SemanticAnalyzer:
                     return
                 if isinstance(symbol.declared_type, ObjectType):
                     raise SemanticError(
-                        f"Cannot assign {format_type(symbol.declared_type)} to {format_type(expected)} {_typed_name(name)}",
+                        self._mismatch_message(format_type(symbol.declared_type), format_type(expected), name),
                         location,
                         help_text="An open hash type is not assignable to an exact type (it might have extra fields).",
                         code="E2001",
@@ -1938,7 +2012,7 @@ class SemanticAnalyzer:
                 if type_assignable(actual, expected):
                     return
                 raise SemanticError(
-                    f"Cannot assign {format_type(actual)} to {format_type(expected)} {_typed_name(name)}",
+                    self._mismatch_message(format_type(actual), format_type(expected), name),
                     location,
                     code="E2001",
                 )
@@ -1947,7 +2021,7 @@ class SemanticAnalyzer:
             if type_assignable(inferred, expected):
                 return
             raise SemanticError(
-                f"Cannot assign {format_type(inferred)} to {format_type(expected)} {_typed_name(name)}",
+                self._mismatch_message(format_type(inferred), format_type(expected), name),
                 location,
                 code="E2001",
             )
@@ -2029,14 +2103,14 @@ class SemanticAnalyzer:
             ]
             if other_members:
                 raise SemanticError(
-                    f"Cannot assign hash to {format_type(expected)} {_typed_name(name)}",
+                    self._mismatch_message("hash", format_type(expected), name),
                     location,
                     code="E2001",
                 )
             if errors and all(exc.code in {"E3208", "E3209"} for exc in errors):
                 raise errors[0]
             raise SemanticError(
-                f"Cannot assign hash to {format_type(expected)} {_typed_name(name)}",
+                self._mismatch_message("hash", format_type(expected), name),
                 location,
                 code="E2001",
             )
@@ -2048,8 +2122,7 @@ class SemanticAnalyzer:
                 return
             if isinstance(symbol.declared_type, (ObjectType, UnionType)):
                 raise SemanticError(
-                    f"Cannot assign {format_type(symbol.declared_type)} to {format_type(expected)} "
-                    f"{_typed_name(name)}",
+                    self._mismatch_message(format_type(symbol.declared_type), format_type(expected), name),
                     location,
                     code="E2001",
                 )
@@ -2059,7 +2132,7 @@ class SemanticAnalyzer:
             if type_assignable(inferred, expected):
                 return
             raise SemanticError(
-                f"Cannot assign {format_type(inferred)} to {format_type(expected)} {_typed_name(name)}",
+                self._mismatch_message(format_type(inferred), format_type(expected), name),
                 location,
                 code="E2001",
             )
@@ -2544,6 +2617,223 @@ class SemanticAnalyzer:
                 )
             return alias
         return type_annotation
+
+    def _mismatch_message(self, actual: str, expected: str, name: str) -> str:
+        function = self._function_names[-1] if self._function_names else None
+        if name.startswith("argument '") and name.endswith("'"):
+            arg = name[len("argument '") : -1]
+            where = f" in function '{function}'" if function and function != "<lambda>" else ""
+            return f"Argument '{arg}'{where} must be of type {expected}, got {actual}"
+        if name == "return value":
+            if function and function != "<lambda>":
+                return f"Function '{function}' is declared to return {expected} but returns {actual}"
+            return f"Return value must be of type {expected}, got {actual}"
+        return f"Cannot assign {actual} to {expected} {_typed_name(name)}"
+
+    def _binding_scope(self, scope: Scope, name: str) -> Scope | None:
+        current: Scope | None = scope
+        while current is not None:
+            if name in current.symbols:
+                return current
+            current = current.parent
+        return None
+
+    def _remember_constant(self, scope: Scope, name: str, expression: Expression) -> None:
+        key = (id(scope), name)
+        value = self._literal_value(expression)
+        if value is not _MISSING:
+            self._const_values[key] = value
+        shape = self._constant_shape(expression)
+        if shape is not None:
+            self._const_shapes[key] = shape
+
+    def _forget_constant(self, scope: Scope, name: str) -> None:
+        owner = self._binding_scope(scope, name)
+        if owner is None:
+            return
+        self._const_values.pop((id(owner), name), None)
+        self._const_shapes.pop((id(owner), name), None)
+
+    def _lookup_constant(self, scope: Scope, name: str) -> object:
+        owner = self._binding_scope(scope, name)
+        if owner is None:
+            return _MISSING
+        return self._const_values.get((id(owner), name), _MISSING)
+
+    def _lookup_shape(self, scope: Scope, expression: Expression) -> object:
+        if isinstance(expression, VariableExpression):
+            owner = self._binding_scope(scope, expression.name)
+            if owner is None:
+                return None
+            return self._const_shapes.get((id(owner), expression.name))
+        return self._constant_shape(expression)
+
+    def _literal_value(self, expression: Expression) -> object:
+        if isinstance(expression, LiteralExpression):
+            return expression.value
+        if isinstance(expression, StringLiteralExpression):
+            return expression.value
+        return _MISSING
+
+    def _constant_shape(self, expression: Expression) -> object:
+        if isinstance(expression, ListLiteral):
+            return ("list", len(expression.elements))
+        if isinstance(expression, HashLiteral):
+            values: dict[str, str | None] = {}
+            for pair in expression.pairs:
+                inferred = self._inferred_value_type(pair.value)
+                values[pair.key] = inferred.name if isinstance(inferred, TypeName) else None
+            return ("hash", values)
+        if isinstance(expression, StringLiteralExpression):
+            return ("str", len(expression.value))
+        return None
+
+    def _static_type_name(self, expression: Expression, scope: Scope) -> str | None:
+        if isinstance(expression, VariableExpression):
+            symbol = scope.resolve(expression.name)
+            if symbol is None or symbol.declared_type is None:
+                return None
+            resolved = self._resolve_type(symbol.declared_type, scope)
+            if isinstance(resolved, TypeName):
+                return resolved.name
+            if isinstance(resolved, ClassType):
+                return resolved.name
+            return None
+        inferred = self._inferred_value_type(expression)
+        if isinstance(inferred, TypeName):
+            return inferred.name
+        if isinstance(expression, BinaryExpression):
+            left = self._static_type_name(expression.left, scope)
+            right = self._static_type_name(expression.right, scope)
+            if expression.operator.type == TokenType.PLUS and left == right == "str":
+                return "str"
+            if left in {"int", "float"} and right in {"int", "float"}:
+                return "float" if "float" in {left, right} else "int"
+        return None
+
+    def _const_operand(self, expression: Expression, scope: Scope) -> object:
+        direct = self._literal_value(expression)
+        if direct is not _MISSING:
+            return direct
+        if isinstance(expression, VariableExpression):
+            return self._lookup_constant(scope, expression.name)
+        return _MISSING
+
+    def _check_binary_static(self, expression: BinaryExpression, scope: Scope) -> None:
+        left = self._static_type_name(expression.left, scope)
+        right = self._static_type_name(expression.right, scope)
+        op = expression.operator.type
+        if left is not None and right is not None and left != "dynamic" and right != "dynamic":
+            if op == TokenType.PLUS:
+                same_text = left == right == "str"
+                same_list = left == right == "list"
+                numbers = left in {"int", "float"} and right in {"int", "float"}
+                if not (same_text or same_list or numbers):
+                    raise SemanticError(
+                        f"Cannot add {left} and {right}",
+                        expression.location,
+                        code="E2101",
+                    )
+            elif op in {TokenType.MINUS, TokenType.STAR, TokenType.SLASH, TokenType.PERCENT}:
+                if left not in {"int", "float"} or right not in {"int", "float"}:
+                    raise SemanticError(
+                        "Numeric operator requires numeric operands",
+                        expression.location,
+                        code="E2108",
+                    )
+            elif op in {TokenType.LESS, TokenType.GREATER, TokenType.LESS_EQUAL, TokenType.GREATER_EQUAL}:
+                comparable = (
+                    left in {"int", "float"} and right in {"int", "float"}
+                ) or (left == right == "str") or (left == right == "bool")
+                if not comparable:
+                    raise SemanticError(
+                        f"Cannot compare {left} and {right}",
+                        expression.location,
+                        code="E2104",
+                    )
+        if op in {TokenType.SLASH, TokenType.PERCENT}:
+            divisor = self._const_operand(expression.right, scope)
+            if divisor == 0 and not isinstance(divisor, bool):
+                if op == TokenType.SLASH:
+                    message = "integer division by zero" if left == "int" and right == "int" else "division by zero"
+                    code = "E2102"
+                else:
+                    message = "integer modulo by zero" if left == "int" and right == "int" else "modulo by zero"
+                    code = "E2103"
+                raise SemanticError(message, expression.location, code=code)
+
+    def _check_index_static(self, expression: IndexExpression, scope: Scope) -> None:
+        shape = self._lookup_shape(scope, expression.target)
+        index = self._const_operand(expression.index, scope)
+        if not isinstance(shape, tuple) or not isinstance(index, int) or isinstance(index, bool):
+            return
+        kind, size = shape[0], shape[1]
+        if kind in {"list", "str"} and (index < 0 or index >= size):
+            label = "List" if kind == "list" else "String"
+            raise SemanticError(
+                f"{label} index {index} out of range",
+                expression.location,
+                code="E2715",
+            )
+
+    def _check_index_compound(self, statement: IndexCompoundAssignment, scope: Scope) -> None:
+        shape = self._lookup_shape(scope, VariableExpression(statement.location, statement.name))
+        if not isinstance(shape, tuple) or shape[0] != "hash" or not statement.indices:
+            return
+        key = self._const_operand(statement.indices[0], scope)
+        if not isinstance(key, str):
+            return
+        current = shape[1].get(key)
+        added = self._static_type_name(statement.value, scope)
+        if current is None or added is None:
+            return
+        if statement.operator.type != TokenType.PLUS_EQUAL:
+            return
+        same_text = current == added == "str"
+        same_list = current == added == "list"
+        numbers = current in {"int", "float"} and added in {"int", "float"}
+        if not (same_text or same_list or numbers):
+            raise SemanticError(
+                f"Cannot add {current} and {added}",
+                statement.location,
+                code="E2101",
+            )
+
+    def _methods_for(self, type_name: str | None) -> frozenset[str]:
+        if type_name == "str":
+            return _STRING_METHODS
+        if type_name == "list":
+            return _LIST_METHODS
+        if type_name == "hash":
+            return _HASH_METHODS
+        if type_name in {"int", "float"}:
+            return _NUMBER_METHODS
+        if type_name == "bool":
+            return frozenset({"asBool", "asString", "type", "default", "trace"})
+        return frozenset()
+
+    def _check_method_static(self, callee: MemberExpression, scope: Scope) -> None:
+        owner = self._expression_method_owner(callee.object, scope)
+        if isinstance(owner, (ClassType, InterfaceType)):
+            return
+        type_name = self._static_type_name(callee.object, scope)
+        if type_name is None or type_name == "dynamic":
+            return
+        allowed = self._methods_for(type_name)
+        if not allowed:
+            return
+        if callee.name not in builtin_names() and callee.name not in allowed:
+            raise SemanticError(
+                f"Unknown method: {callee.name}",
+                callee.location,
+                help_text=did_you_mean(callee.name, allowed),
+                code="E2616",
+            )
+        if callee.name in allowed:
+            return
+        known = _METHOD_TYPE_ERRORS.get(callee.name)
+        if known is not None and type_name != known[0]:
+            raise SemanticError(known[1], callee.location, code=known[2])
 
     def _contains_return(self, body: list[Statement] | Expression) -> bool:
         if not isinstance(body, list):

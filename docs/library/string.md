@@ -80,7 +80,7 @@ say("ECHO".lowerCase());    // echo
 
 **Parameters:** `length()`
 
-**Returns:** Returns the number of characters in a string, or the number of elements in a list.
+**Returns:** Returns the number of Unicode code points in a string, or the number of elements in a list. Indexing and `reverse()` also count code points, not grapheme clusters, so a combining mark is its own unit.
 
 **Aborts:** See Notes for abort conditions (including host denial).
 
@@ -106,7 +106,7 @@ say([1, 2, 3].length());      // 3
 
 **Aborts:** See Notes for abort conditions (including host denial).
 
-**Notes:** On a string, returns a new reversed string. On a list, reverses the list **in place** and returns it.
+**Notes:** On a string, returns a new string reversed by Unicode code point. Combining marks stay separate, so Devanagari text can change order within a cluster. On a list, reverses the list **in place** and returns it.
 
 **Example:**
 

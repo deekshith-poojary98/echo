@@ -382,9 +382,12 @@ def echo_print(text: str, *, file: object | None = None) -> None:
         print(safe, file=stream)
 
 
+_NEST_LIMIT = 200
+
+
 def stringify(value: object, nested: bool = False, seen: set[int] | None = None) -> str:
     try:
-        return _stringify(value, nested, seen)
+        return _stringify(value, nested, seen, 0)
     except RecursionError as exc:
         raise EchoRuntimeError(
             "Cannot print a value nested too deeply",
@@ -407,7 +410,13 @@ def format_value(value: object) -> str:
         return "<unprintable>"
 
 
-def _stringify(value: object, nested: bool = False, seen: set[int] | None = None) -> str:
+def _stringify(value: object, nested: bool = False, seen: set[int] | None = None, depth: int = 0) -> str:
+    if depth > _NEST_LIMIT:
+        raise EchoRuntimeError(
+            "Cannot print a value nested too deeply",
+            None,
+            code="E2806",
+        )
     if value is None:
         return "null"
     if isinstance(value, bool):
@@ -433,9 +442,9 @@ def _stringify(value: object, nested: bool = False, seen: set[int] | None = None
         tracking.add(ident)
         try:
             if isinstance(value, list):
-                return "[" + ", ".join(_stringify(item, True, tracking) for item in value) + "]"
+                return "[" + ", ".join(_stringify(item, True, tracking, depth + 1) for item in value) + "]"
             parts = [
-                f"{_stringify(key, True, tracking)}: {_stringify(item, True, tracking)}"
+                f"{_stringify(key, True, tracking, depth + 1)}: {_stringify(item, True, tracking, depth + 1)}"
                 for key, item in value.items()
             ]
             return "{" + ", ".join(parts) + "}"
@@ -449,7 +458,7 @@ def _stringify(value: object, nested: bool = False, seen: set[int] | None = None
         tracking.add(ident)
         try:
             parts = [
-                f"{key}: {_stringify(item, True, tracking)}" for key, item in value.fields.items()
+                f"{key}: {_stringify(item, True, tracking, depth + 1)}" for key, item in value.fields.items()
             ]
             return f"{value.class_name} {{{', '.join(parts)}}}"
         finally:

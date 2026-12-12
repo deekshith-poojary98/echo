@@ -67,24 +67,16 @@ Hello, Ada!
 
 Run it again. You just changed an Echo program.
 
-## Fix it — missing semicolon
+## Semicolons are optional at a newline
 
-This is **wrong** (no `;` at the end):
-
-```echo
-say("Hello, Echo!")
-```
-
-Echo stops and says it expected `;`.
-
-Add the semicolon and run again.
+`say("Hello, Echo!")` runs with or without a trailing `;`. Add `;` when two statements share one line.
 
 ## What you learned
 
 - A program is a list of instructions.
 - `say` prints text.
 - Text goes in quotes.
-- Instructions end with `;`.
+- A trailing `;` is optional when a newline ends the instruction.
 
 ## Next
 

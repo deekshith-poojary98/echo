@@ -31,17 +31,15 @@ Hello, Echo!
 
 ## Rules you hit immediately
 
-- Instructions end with `;`.
-- Groups of instructions use `{ }`. New lines alone do not end an instruction.
+- A trailing `;` is optional when a newline ends the instruction. `;` is still required between instructions on the same line.
+- Groups of instructions use `{ }`.
 - Spaces at the start of a line are for reading. They are not how Echo groups code (unlike Python).
 
-Wrong (missing `;`):
+Either form is valid:
 
 ```echo
 say("Hello, Echo!")
 ```
-
-Right:
 
 ```echo
 say("Hello, Echo!");

@@ -121,7 +121,7 @@ That doubled `Stack: Stack:` prefix is a known product quirk in plain mode (the 
 ## Common Fixes
 
 - Declare before assign
-- Add the missing semicolon
+- Add `;` between statements that share one line
 - Add `use mut` inside functions before assigning to an outer variable (reads do not need `use`)
 - Check list indexes and hash keys
 - Match declared types

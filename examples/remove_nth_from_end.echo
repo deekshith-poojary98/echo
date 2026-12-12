@@ -1,13 +1,11 @@
 // LeetCode 19: Remove Nth Node From End of List
 // Echo representation: linked list is modeled as a plain list of values.
-
 fn remove_nth_from_end(head: list, n: int) -> list {
     remove_index: int = head.length() - n;
     out: list = head[:remove_index];
     out.merge(head[remove_index + 1:]);
     return out;
 }
-
 say(remove_nth_from_end([1, 2, 3, 4, 5], 2));
 say(remove_nth_from_end([1], 1));
 say(remove_nth_from_end([1, 2], 1));

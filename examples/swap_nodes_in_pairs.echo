@@ -1,16 +1,8 @@
 // LeetCode 24: Swap Nodes in Pairs
 // Echo representation: linked list is modeled as a plain list.
-
 fn swap_pairs(head: list) -> list {
-    return head.chunk(2).flatMap(fn(pair: list) -> list {
-        if pair.length() == 2 {
-            [a: dynamic, b: dynamic] = pair;
-            return [b, a];
-        }
-        return pair;
-    });
+    return head.chunk(2).flatMap(fn(pair: list) -> list { if pair.length() == 2 { [a: dynamic, b: dynamic] = pair; return [b, a]; } return pair; });
 }
-
 say(swap_pairs([1, 2, 3, 4]));
 say(swap_pairs([]));
 say(swap_pairs([1]));

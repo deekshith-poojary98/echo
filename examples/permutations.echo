@@ -1,12 +1,10 @@
 // LeetCode 46: Permutations
 // Backtracking with boolean used[] array.
-
 fn backtrack(nums: list, used: list, current: list, result: list) -> dynamic {
     if current.length() == nums.length() {
         result.push(current.clone());
         return null;
     }
-
     i: int = 0;
     while i < nums.length() {
         if !used[i] {
@@ -18,21 +16,15 @@ fn backtrack(nums: list, used: list, current: list, result: list) -> dynamic {
         }
         i = i + 1;
     }
-
     return null;
 }
-
 fn permute(nums: list) -> list {
     result: list = [];
     used: list = [];
-    (0...nums.length()).forEach(fn(i: int) {
-        use mut used;
-        used.insertAt(i, false);
-    });
+    (0...nums.length()).forEach(fn(i: int) { use mut used; used.insertAt(i, false); });
     backtrack(nums, used, [], result);
     return result;
 }
-
 say(permute([1, 2, 3]));
 say(permute([0, 1]));
 say(permute([1]));
