@@ -24,6 +24,7 @@ This page is part of the [Library index](/library/index).
 **Example:**
 
 ```echo
+import abs from "std/math";
 say(abs(-3));      // 3
 say(abs(-3.5));    // 3.5
 ```
@@ -48,6 +49,8 @@ Also documents: `max`.
 **Example:**
 
 ```echo
+import min from "std/math";
+import max from "std/math";
 say(min(2, 5));      // 2
 say(max(2, 5));      // 5
 say(min(1.5, 1));    // 1
@@ -77,6 +80,8 @@ Also documents: `ceil`.
 **Example:**
 
 ```echo
+import floor from "std/math";
+import ceil from "std/math";
 say(floor(3.2));     // 3
 say(ceil(3.2));      // 4
 say(floor(-3.2));    // -4
@@ -102,6 +107,7 @@ say(floor(-3.2));    // -4
 **Example:**
 
 ```echo
+import random from "std/random";
 n: float = random();
 ```
 
@@ -125,5 +131,6 @@ n: float = random();
 **Example:**
 
 ```echo
+import randomInt from "std/random";
 n: int = randomInt(1, 6);
 ```

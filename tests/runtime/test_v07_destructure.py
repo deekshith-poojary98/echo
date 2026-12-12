@@ -2,7 +2,6 @@ from contextlib import redirect_stdout
 from io import StringIO
 
 from echo.cli.main import main
-from echo.errors import ParseError
 from echo.formatter import format_source
 from echo.frontend.ast.nodes import (
     DestructureAssignment,

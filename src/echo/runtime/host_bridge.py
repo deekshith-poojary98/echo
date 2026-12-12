@@ -57,18 +57,21 @@ _TARGET_RECEIVER = MUTATING_METHODS | frozenset(
 )
 
 
-def make_host_call(host: Host):
+def make_host_call(host: Host, filename: str = "<input>"):
     interp = Interpreter(host=host)
 
-    def host_call(name: str, args: list):
+    def host_call(name: str, args: list, line: int = 0):
+        from echo.errors import SourceLocation
+
+        location = SourceLocation(int(line) or 1, 1, filename)
         args = list(args)
         # Native compiles both `xs.pull()` and `pull(xs)` as HOST_CALL with
         # receiver/first arg leading. Prefer method-style target so mutating
         # builtins see a real receiver.
         try:
             if args and name in _TARGET_RECEIVER:
-                return interp._invoke_builtin_values(name, args[0], args[1:], None)
-            return interp._invoke_builtin_values(name, None, args, None)
+                return interp._invoke_builtin_values(name, args[0], args[1:], location)
+            return interp._invoke_builtin_values(name, None, args, location)
         except EchoExit as exc:
             raise RuntimeError(f"{ECHO_EXIT_MARKER}{exc.code}") from exc
 

@@ -13,8 +13,6 @@ from echo.runtime.bytecode import (
     FunctionInfo,
     Op,
     encode_chunk,
-    export_global,
-    module_init_name,
     module_key_for,
 )
 from echo.runtime.compiler import BytecodeCompiler

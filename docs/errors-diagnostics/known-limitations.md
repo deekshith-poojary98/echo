@@ -6,6 +6,12 @@ This page lists what Echo does **not** do yet, plus a historical feature timelin
 
 What Echo still does **not** do. As of **3.0.0**, the language includes modules (sibling + nested / relative paths, `std/…` install-tree imports through `std/re` / `std/time` / `std/yaml` / `std/math` / `std/random`, require-std-by-default prelude policy (`--full-prelude` for legacy dual-path), clearer cycle / not-found diagnostics), CLI tooling (`check` / `test` / `fmt` / `lint` / `builtins` / `std` / `lsp` / `ide`), first-class functions, `const` / destructuring / unions / `switch`, nominal classes with `new { ... }` fields (including defaults), bound/unbound/type methods, optional `implements`, interfaces (no inheritance), compound assignment on members, `priv` visibility, positional construction, deep `clone()`, named `format` placeholders, class properties (`get` / `set`), recursive `mkdirAll` / `removeTree`, regex builtins (also `std/re`), union narrowing in `if type(...)`, thin UTC dates (also `std/time`), thin HTTP (also `std/http`), thin URL helpers (also `std/url`), Base64 helpers (also `std/base64`), YAML helpers (`yamlParse` / `yamlParseOr` / `yamlWrite`, also `std/yaml`, **E2855**), file/JSON/env helpers also via `std/fs` / `std/json` / `std/os`, math / random / `now` / `wait` / `run` also via std modules, `watch` location / abort dumps, abort `Stack:` dumps and `trace`, documented **E2801** / **E2850**–**E2855** and module **E3001**–**E3005** codes, playground host-policy docs plus playground `std/…` / YAML demos, a thin `elang lsp` stub wired into the editor extension (diagnostics, builtin hover, goto-def, completion, signature help; task matchers remain as fallback), and generated builtin + std inventories (`tools/sync_builtins.py`). **2.0** is path resolution + std modules — not a package registry. **2.1** is YAML + LSP stub + std maturity on that surface. This page is the remainder — not a changelog.
 
+## Runtime and checker limits
+
+- The Python runtime reports deep recursion as **E2797** before the host stack is exhausted. The native VM stops with its own call-stack limit.
+- `elang check` reports parse and semantic errors. Some failures that depend on runtime values are reported only when the program runs.
+- 3.0.0 makes `--runtime auto` the CLI default and adds the optional native VM. Programs that relied on the Python walker as the implicit default can pass `--runtime python`.
+
 ## Already in (summary)
 
 - Core syntax and file modules (`import` / `export`; nested / relative paths in **2.0.0**; `std/…` in **2.0.2**)

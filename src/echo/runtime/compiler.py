@@ -319,11 +319,11 @@ class BytecodeCompiler:
                 f"duplicate class '{statement.name}'",
                 statement.location,
             )
-        for field in statement.fields:
-            if field.private:
+        for class_field in statement.fields:
+            if class_field.private:
                 raise NativeCompileError(
                     "private class members are not supported on native runtime",
-                    field.location,
+                    class_field.location,
                 )
         instance_methods: dict[str, int] = {}
         type_methods: dict[str, int] = {}
@@ -871,6 +871,10 @@ class BytecodeCompiler:
                     self.chunk.emit(Op.ADD, line)
             return
         if isinstance(expression, VariableExpression):
+            if expression.name in locals_map:
+                self.chunk.emit(Op.LOAD_LOCAL, line)
+                self.chunk.emit_u16(locals_map[expression.name])
+                return
             if expression.name in self._function_index:
                 const_idx = self.chunk.add_const(("fn", self._function_index[expression.name]))
                 self.chunk.emit(Op.LOAD_CONST, line)
@@ -979,6 +983,11 @@ class BytecodeCompiler:
                 self._compile_expression(arg.value, locals_map)
             if isinstance(expression.callee, VariableExpression):
                 name = expression.callee.name
+                if name in locals_map:
+                    self._compile_expression(expression.callee, locals_map)
+                    self.chunk.emit(Op.CALL, line)
+                    self.chunk.emit_u16(len(expression.arguments))
+                    return
                 if name in self._function_index:
                     self.chunk.emit(Op.CALL_KNOWN, line)
                     self.chunk.emit_u16(len(expression.arguments))

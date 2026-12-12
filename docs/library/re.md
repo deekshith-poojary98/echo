@@ -33,6 +33,10 @@ Also documents: `regexFind`, `regexReplace`, `regexSplit`.
 **Example:**
 
 ```echo
+import regexMatch from "std/re";
+import regexFind from "std/re";
+import regexReplace from "std/re";
+import regexSplit from "std/re";
 say(regexMatch("hello 42", "\\d+"));           // true
 say(regexFind("hello 42", "\\d+"));            // 42
 say(regexReplace("a1b2", "\\d", "X"));         // aXbX

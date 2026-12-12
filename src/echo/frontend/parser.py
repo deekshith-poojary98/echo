@@ -1550,9 +1550,11 @@ class Parser:
         if self._asi_inserts_semicolon():
             return None
         help_text = "You may be missing a semicolon ';' at the end of the previous statement."
+        if token.lexeme == "test" or (token.type == TokenType.IDENTIFIER and token.lexeme == "test"):
+            help_text = "The 'test \"name\" { }' form is not part of this language level; use fn testName() { }."
         if token.type == TokenType.EOF:
-            raise ParseError("Expected ;, got end of input", token.location, help_text=help_text)
-        raise ParseError(f"Expected ;, got '{token.lexeme}'", token.location, help_text=help_text)
+            raise ParseError("Expected ;, got end of input", token.location, help_text=help_text, code="E0001")
+        raise ParseError(f"Expected ;, got '{token.lexeme}'", token.location, help_text=help_text, code="E0001")
 
     def _previous_non_comment(self) -> Token | None:
         index = self.pos - 1

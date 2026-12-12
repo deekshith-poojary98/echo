@@ -22,7 +22,7 @@ Echo values are:
 | --- | --- |
 | `int` | Arbitrary-precision integer (not a fixed 32-bit width) |
 | `float` | IEEE-754 binary64 floating-point number |
-| `str` | Unicode text |
+| `str` | Unicode text. `length` counts characters, and indexing / slicing use character positions. |
 | `bool` | `true` or `false` |
 | `null` | Absence of a value |
 | `list` | Mutable ordered sequence |

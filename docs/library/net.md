@@ -28,6 +28,7 @@ Also documents: `httpPost`.
 **Example:**
 
 ```echo
+import httpPost from "std/http";
 resp: hash = httpGet("https://example.com/", { Accept: "application/json" });
 say(resp["status"]);
 created: hash = httpPost("https://example.com/items", "hello", { "Content-Type": "text/plain" });
@@ -58,6 +59,7 @@ Also documents: `httpPostOr`.
 **Example:**
 
 ```echo
+import httpGetOr from "std/http";
 resp: dynamic = httpGetOr("https://example.com/", { status: 0, body: "", headers: {} });
 ```
 
@@ -85,6 +87,9 @@ Also documents: `httpRedirect`.
 **Example:**
 
 ```echo
+import httpOk from "std/http";
+import httpGetOr from "std/http";
+resp: dynamic = httpGetOr("https://example.com/", { status: 0, body: "", headers: {} });
 if (httpOk(resp)) {
     say(resp["body"]);
 }
@@ -114,6 +119,8 @@ Also documents: `urlDecode`.
 **Example:**
 
 ```echo
+import urlEncode from "std/url";
+import urlDecode from "std/url";
 say(urlEncode("a b"));   // a%20b
 say(urlDecode("a%20b")); // a b
 ```
@@ -140,6 +147,7 @@ say(urlDecode("a%20b")); // a b
 **Example:**
 
 ```echo
+import urlJoin from "std/url";
 say(urlJoin("https://example.com/api/", "users"));
 ```
 
@@ -165,6 +173,7 @@ Bad types for URL helpers → **E2853**.
 **Example:**
 
 ```echo
+import urlQuery from "std/url";
 say(urlQuery({ q: "echo lang", page: "1" }));
 ```
 
@@ -192,6 +201,8 @@ Bad types or invalid Base64 text → **E2854**.
 **Example:**
 
 ```echo
+import base64Encode from "std/base64";
+import base64Decode from "std/base64";
 say(base64Encode("hello"));   // aGVsbG8=
 say(base64Decode("aGVsbG8=")); // hello
 say("echo".base64Encode());

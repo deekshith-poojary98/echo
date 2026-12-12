@@ -1,5 +1,12 @@
 # Echo
 
+[![Test](https://github.com/deekshith-poojary98/echo/actions/workflows/test.yml/badge.svg)](https://github.com/deekshith-poojary98/echo/actions/workflows/test.yml)
+[![Lint](https://github.com/deekshith-poojary98/echo/actions/workflows/lint.yml/badge.svg)](https://github.com/deekshith-poojary98/echo/actions/workflows/lint.yml)
+[![Docs](https://github.com/deekshith-poojary98/echo/actions/workflows/deploy-docs.yml/badge.svg)](https://deekshith-poojary98.github.io/echo/)
+[![PyPI](https://img.shields.io/pypi/v/echolang)](https://pypi.org/project/echolang/)
+[![Python](https://img.shields.io/pypi/pyversions/echolang)](https://pypi.org/project/echolang/)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
 Echo is a small interpreted scripting language. Types are declared explicitly and checked at runtime. Abort is the default failure mode; recovery is inquiry and `*Or` twins, not `try` / `catch`.
 
 Docs: [https://deekshith-poojary98.github.io/echo/](https://deekshith-poojary98.github.io/echo/) (plain HTML) — includes a [browser playground](https://deekshith-poojary98.github.io/echo/playground.html).
@@ -70,7 +77,8 @@ elang path/to/file.echo
 CLI file runs default to **`--runtime auto`**: single-file programs use the Rust VM when `echo_vm` is installed; import graphs and native gaps fall back to the Python walker.
 
 ```bash
-pip install "echolang[native]"   # echolang + echo-vm wheel when published
+pip install "echolang[native]"   # succeeds without the unpublished echo-vm package
+# then install the extension from a clone or a built wheel:
 # from a clone:
 pip install -e ".[dev]"
 maturin develop -m crates/echo-vm/Cargo.toml --features python --release

@@ -24,6 +24,7 @@ This page is part of the [Library index](/library/index).
 **Example:**
 
 ```echo
+import now from "std/time";
 stamp: int = now();
 ```
 
@@ -51,6 +52,8 @@ Bad types or invalid text/pattern → **E2851**.
 **Example:**
 
 ```echo
+import formatTime from "std/time";
+import parseTime from "std/time";
 stamp: int = parseTime("2020-01-02T03:04:05Z", "%Y-%m-%dT%H:%M:%SZ");
 say(formatTime(stamp, "%Y-%m-%d"));
 say(stamp.formatTime("%H:%M"));
@@ -80,6 +83,10 @@ Also documents: `hours`, `minutes`.
 **Example:**
 
 ```echo
+import now from "std/time";
+import days from "std/time";
+import hours from "std/time";
+import minutes from "std/time";
 later: int = now() + hours(2) + minutes(30);
 say(days(1));   // 86400
 ```
