@@ -171,6 +171,10 @@ def rewrite_md_link(target: str, base: str, current_slug: str) -> str:
 
     path, frag = (target.split("#", 1) + [""])[:2]
     fragment = f"#{frag}" if frag else ""
+    query = ""
+    if "?" in path:
+        path, query = path.split("?", 1)
+        query = "?" + query
 
     if path.startswith("/"):
         path = path.lstrip("/")
@@ -199,7 +203,7 @@ def rewrite_md_link(target: str, base: str, current_slug: str) -> str:
     if path.endswith("/"):
         path = path.rstrip("/") + "/index"
 
-    return page_href(path, base) + fragment
+    return page_href(path, base) + query + fragment
 
 
 def rewrite_markdown_links(text: str, base: str, current_slug: str) -> str:
@@ -568,11 +572,24 @@ def build_playground(base: str) -> str:
 
 def iter_slugs() -> list[str]:
     slugs: list[str] = []
+    seen: set[str] = set()
     for _, items in SIDEBAR:
         for _, slug in items:
             if slug == "playground":
                 continue
             slugs.append(slug)
+            seen.add(slug)
+    # Pages linked from the sidebar set must exist as HTML even when they are
+    # not themselves sidebar entries.
+    for md_path in sorted(DOCS.rglob("*.md")):
+        rel = md_path.relative_to(DOCS)
+        if rel.parts[0] in {"_site", "classic", "public", "node_modules"}:
+            continue
+        slug = rel.with_suffix("").as_posix()
+        if slug in seen or slug in {"index", "playground"}:
+            continue
+        slugs.append(slug)
+        seen.add(slug)
     return slugs
 
 

@@ -160,6 +160,7 @@ line: str = readLine();
 **Example:**
 
 ```echo
+import wait from "std/time";
 say("Starting...");
 wait(2);
 say("Done.");

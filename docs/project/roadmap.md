@@ -28,6 +28,11 @@ Already in the language or CLI:
 
 **1.1.x**, **2.0.x**, and **2.1.x** are complete; **2.2.x** / learnability **2.3.0** shipped; **3.0.0** closes the native VM series (former 3.1 items folded in). Held work (package registry, full LSP-as-product, generics, WASM, …) stays in [Priority](/project/priority) until it is pulled into a series.
 
+### Breaking changes in 3.0.0
+
+- CLI file runs default to `--runtime auto` instead of the Python tree-walker.
+- Peeled standard-library names stay behind `import … from "std/…"` unless `--full-prelude` is set.
+
 ### Closed — 3.0.0 native bytecode VM
 
 | Version | Item | Status |

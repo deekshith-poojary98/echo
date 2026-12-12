@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from echo.errors import EchoError, SourceLocation
+from echo.errors import EchoError
 from echo.frontend.ast.nodes import ImportDeclaration
 from echo.frontend.lexer import Lexer
 from echo.frontend.parser import Parser

@@ -4,7 +4,7 @@ import os
 from collections.abc import Sequence
 from pathlib import Path
 
-from echo.errors import ModuleGraphError
+from echo.errors import ModuleGraphError, SourceLocation
 
 
 def _cycle_labels(cycle: Sequence[Path]) -> list[str]:
@@ -66,6 +66,8 @@ class ModuleGraph:
                 names = " -> ".join(_cycle_labels(cycle))
                 raise ModuleGraphError(
                     f"circular dependency: {names}",
+                    SourceLocation(1, 1, str(node)),
+                    help_text="Break the cycle by moving shared declarations into a third module.",
                     code="E3003",
                 )
             visiting.add(node)

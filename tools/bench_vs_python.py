@@ -68,7 +68,7 @@ def _write(tmp: Path, name: str, text: str) -> Path:
 
 def bench_echo_python(path: Path) -> tuple[float, str, int]:
     return _time_cmd(
-        [sys.executable, "-c", f"import sys; sys.path.insert(0, '{ROOT / 'src'}'); from echo.cli.main import main; raise SystemExit(main([{path.as_posix()!r}, '--plain']))"]
+        [sys.executable, "-c", f"import sys; sys.path.insert(0, '{ROOT / 'src'}'); from echo.cli.main import main; raise SystemExit(main([{path.as_posix()!r}, '--plain', '--runtime', 'python']))"]
     )
 
 

@@ -95,7 +95,7 @@ class Environment:
                 raise MutationError(
                     f"Cannot modify outer variable '{name}' without 'use mut'",
                     location,
-                    help_text=f"Use 'use mut {name};' inside the function before mutating that imported variable.",
+                    help_text=f"Use 'use mut {name};' inside the function before mutating that outer variable.",
                     code="E2003",
                 )
 
@@ -123,7 +123,7 @@ class Environment:
                 raise MutationError(
                     f"Cannot modify outer variable '{name}' without 'use mut'",
                     location,
-                    help_text=f"Use 'use mut {name};' inside the function before mutating that imported variable.",
+                    help_text=f"Use 'use mut {name};' inside the function before mutating that outer variable.",
                     code="E2003",
                 )
         expected = target.types.get(name, self.get_type(name))

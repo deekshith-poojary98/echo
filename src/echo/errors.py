@@ -35,11 +35,25 @@ class EchoError(Exception):
 
 
 class LexError(EchoError):
-    pass
+    def __init__(
+        self,
+        message: str,
+        location: SourceLocation | None = None,
+        help_text: str | None = None,
+        code: str | None = None,
+    ):
+        super().__init__(message, location, help_text, code or "E0002")
 
 
 class ParseError(EchoError):
-    pass
+    def __init__(
+        self,
+        message: str,
+        location: SourceLocation | None = None,
+        help_text: str | None = None,
+        code: str | None = None,
+    ):
+        super().__init__(message, location, help_text, code or "E0001")
 
 
 class SemanticError(EchoError):
@@ -107,7 +121,7 @@ def format_diagnostic(error: EchoError, source: str | None = None) -> str:
             source_lines = source.splitlines()
             if 1 <= loc.line <= len(source_lines):
                 text = source_lines[loc.line - 1]
-                lines.append(f"   |")
+                lines.append("   |")
                 lines.append(f"{loc.line:>3} | {text}")
                 caret = " " * (loc.column - 1) + "^"
                 lines.append(f"   | {caret}")

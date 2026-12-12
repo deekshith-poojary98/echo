@@ -259,7 +259,10 @@ class _Linter:
             return
 
     def _import(self, statement: ImportDeclaration, scope: _Scope) -> None:
-        self._shadow(statement.name, statement.location)
+        # Canonical `import name from "std/…"` binds the std name on purpose.
+        module = getattr(statement, "module", "") or ""
+        if not str(module).startswith("std/"):
+            self._shadow(statement.name, statement.location)
         scope.define(_Binding(statement.name, "import", statement.location))
 
     def _if_statement(self, statement: IfStatement, scope: _Scope) -> None:
