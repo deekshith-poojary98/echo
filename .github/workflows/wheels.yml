@@ -21,7 +21,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        include:
+          - os: ubuntu-latest
+            # The manylinux image puts every installed interpreter on PATH, and
+            # maturin builds a wheel for each one. PyO3 0.23 cannot target 3.14+.
+            wheel_args: --release --out dist --features python -i python3.10 -i python3.11 -i python3.12 -i python3.13
+          - os: macos-latest
+            wheel_args: --release --out dist --features python
+          - os: windows-latest
+            wheel_args: --release --out dist --features python
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -33,7 +41,7 @@ jobs:
         with:
           working-directory: crates/echo-vm
           command: build
-          args: --release --out dist --features python
+          args: ${{ matrix.wheel_args }}
           # sccache inside the manylinux container fails the Linux wheel build
           # (docker exits 1). Host builds on macOS/Windows are unaffected.
           sccache: "false"

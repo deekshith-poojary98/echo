@@ -27,6 +27,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      # PyO3 0.23 supports CPython through 3.13. ubuntu-latest now ships 3.14,
+      # and Clippy with --all-features builds the Python extension.
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy, rustfmt
