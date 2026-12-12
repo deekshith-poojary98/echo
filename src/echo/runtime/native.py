@@ -80,15 +80,16 @@ def run_native_source(
         code, output = echo_vm.execute(
             chunk,
             quiet=True,
-            host_call=make_host_call(effective_host),
+            host_call=make_host_call(effective_host, filename),
+            on_say=None if capture else _emit_native_stdout,
         )
     except RuntimeError as exc:
         exit_code = _echo_exit_code(str(exc))
         if exit_code is not None:
             return exit_code, ""
-        raise EchoRuntimeError(str(exc), code="E3902") from exc
+        raise _native_runtime_error(str(exc), filename) from exc
     text = str(output)
-    if not capture and text:
+    if not capture and text and False:
         _emit_native_stdout(text)
     return int(code), text
 
@@ -107,16 +108,15 @@ def run_native_path(
         code, output = echo_vm.execute(
             chunk,
             quiet=True,
-            host_call=make_host_call(effective_host),
+            host_call=make_host_call(effective_host, str(path)),
+            on_say=None if capture else _emit_native_stdout,
         )
     except RuntimeError as exc:
         exit_code = _echo_exit_code(str(exc))
         if exit_code is not None:
             return exit_code, ""
-        raise EchoRuntimeError(str(exc), code="E3902") from exc
+        raise _native_runtime_error(str(exc), str(path)) from exc
     text = str(output)
-    if not capture and text:
-        _emit_native_stdout(text)
     return int(code), text
 
 
@@ -160,6 +160,31 @@ def run_native_program(program: Program, *, host: Host | None = None) -> tuple[i
             return exit_code, ""
         raise EchoRuntimeError(str(exc), code="E3902") from exc
     return int(code), str(output)
+
+
+def _native_runtime_error(message: str, filename: str) -> EchoRuntimeError:
+    """Map a VM failure onto an Echo diagnostic with file and line."""
+    from echo.errors import SourceLocation
+    import re
+
+    text = message
+    if text.startswith("host call failed: "):
+        text = text[len("host call failed: ") :]
+    line = 0
+    match = re.search(r" \(line (\d+)\)$", text)
+    if match:
+        line = int(match.group(1))
+        text = text[: match.start()]
+    code = "E3902"
+    lowered = text.lower()
+    if "index out of range" in lowered:
+        code = "E2501"
+    elif "division by zero" in lowered or "divide by zero" in lowered:
+        code = "E2401"
+    elif "not defined" in lowered:
+        code = "E1002"
+    location = SourceLocation(line or 1, 1, filename) if line or filename else None
+    return EchoRuntimeError(text, location, code=code)
 
 
 def _echo_exit_code(message: str) -> int | None:

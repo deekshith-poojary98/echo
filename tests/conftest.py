@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from helpers import ExecutionResult, run_echo, run_echo_file
+from helpers import run_echo, run_echo_file
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 

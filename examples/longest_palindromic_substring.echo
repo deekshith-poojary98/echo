@@ -1,11 +1,11 @@
 // LeetCode 5: Longest Palindromic Substring
 // Expand around each possible center.
 
-fn build_substring(s: str, start: int, length: int) -> str {
+fn build_substring(s: str, start: int, span: int) -> str {
     result: str = "";
     i: int = start;
 
-    while i < (start + length) {
+    while i < (start + span) {
         result = result + s[i];
         i = i + 1;
     }

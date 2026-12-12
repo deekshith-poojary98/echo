@@ -24,6 +24,7 @@ This page is part of the [Library index](/library/index).
 **Example:**
 
 ```echo
+import args from "std/os";
 foreach flag: str in args() {
     say(flag);
 }
@@ -54,6 +55,8 @@ Also documents: `envOr`.
 **Example:**
 
 ```echo
+import env from "std/os";
+import envOr from "std/os";
 home: str = env("HOME");
 city: str = envOr("CITY", "unknown");
 ```
@@ -82,6 +85,9 @@ Also documents: `readFileOr`, `writeFile`.
 **Example:**
 
 ```echo
+import readFile from "std/fs";
+import readFileOr from "std/fs";
+import writeFile from "std/fs";
 text: str = readFile("notes.txt");
 maybe: str = readFileOr("notes.txt", "");
 writeFile("out.txt", text);
@@ -107,6 +113,8 @@ writeFile("out.txt", text);
 **Example:**
 
 ```echo
+import readFile from "std/fs";
+import fileExists from "std/fs";
 if fileExists("notes.txt") {
     say(readFile("notes.txt"));
 }
@@ -130,6 +138,7 @@ if fileExists("notes.txt") {
 **Example:**
 
 ```echo
+import cwd from "std/fs";
 say(cwd());
 ```
 
@@ -153,6 +162,7 @@ say(cwd());
 **Example:**
 
 ```echo
+import fileExists from "std/fs";
 if !fileExists("notes.txt") {
     say("missing notes");
     exit(1);
@@ -177,6 +187,7 @@ if !fileExists("notes.txt") {
 **Example:**
 
 ```echo
+import isDir from "std/fs";
 say(isDir("out"));
 ```
 
@@ -198,6 +209,7 @@ say(isDir("out"));
 **Example:**
 
 ```echo
+import listFiles from "std/fs";
 foreach name: str in listFiles(".") {
     say(name);
 }
@@ -223,6 +235,7 @@ foreach name: str in listFiles(".") {
 **Example:**
 
 ```echo
+import mkdir from "std/fs";
 mkdir("out");
 ```
 
@@ -246,6 +259,7 @@ mkdir("out");
 **Example:**
 
 ```echo
+import mkdirAll from "std/fs";
 mkdirAll("out/nested/deep");
 ```
 
@@ -269,6 +283,7 @@ mkdirAll("out/nested/deep");
 **Example:**
 
 ```echo
+import removeFile from "std/fs";
 removeFile("scratch.txt");
 ```
 
@@ -292,6 +307,7 @@ removeFile("scratch.txt");
 **Example:**
 
 ```echo
+import removeTree from "std/fs";
 removeTree("out");
 ```
 
@@ -315,6 +331,7 @@ removeTree("out");
 **Example:**
 
 ```echo
+import copyFile from "std/fs";
 copyFile("src.bin", "dest.bin");
 ```
 
@@ -338,6 +355,7 @@ copyFile("src.bin", "dest.bin");
 **Example:**
 
 ```echo
+import pathJoin from "std/fs";
 say(pathJoin("a", "b", "c"));
 ```
 
@@ -361,6 +379,7 @@ say(pathJoin("a", "b", "c"));
 **Example:**
 
 ```echo
+import run from "std/os";
 proc: hash = run("true", []);
 say(proc["code"]);
 ```

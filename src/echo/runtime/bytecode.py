@@ -166,8 +166,8 @@ def encode_chunk(chunk: Chunk) -> bytes:
         out.extend(struct.pack("<I", len(name_bytes)))
         out.extend(name_bytes)
         out.extend(struct.pack("<I", len(class_info.field_names)))
-        for field in class_info.field_names:
-            field_bytes = field.encode("utf-8")
+        for field_name in class_info.field_names:
+            field_bytes = field_name.encode("utf-8")
             out.extend(struct.pack("<I", len(field_bytes)))
             out.extend(field_bytes)
     out.extend(struct.pack("<I", len(chunk.code)))

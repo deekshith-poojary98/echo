@@ -12,7 +12,7 @@ Runtime:
 - Modules: `import` / `export` → one linked chunk (local + `std/…`)
 - Classes: fields, methods/`this`, type methods, construction; `interface` / `implements` / `priv` / lambdas → **E3901** (auto falls back to python)
 - Default `--runtime auto`: native when `echo_vm` present; on missing extension or **E3901**, fall back to python; say output goes through Python stdout
-- Optional PyPI wheel package **`echo-vm`** (`pip install "echolang[native]"` / CI `.github/workflows/wheels.yml`); local `maturin develop` still works
+- Optional wheel package **`echo-vm`** (CI `.github/workflows/wheels.yml`); `echolang[native]` does not pin the unpublished package. Local `maturin develop` still works
 - Gates: `pytest -m native`, `python tools/native_release_gate.py`
 
 ## 2.3.0

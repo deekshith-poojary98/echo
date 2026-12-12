@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from echo.frontend.lexer import Lexer
 from echo.frontend.parser import Parser
-from echo.frontend.tokens import KEYWORDS, TokenType
+from echo.frontend.tokens import KEYWORDS
 from echo.lsp.protocol import lsp_to_echo_position
 from echo.runtime.builtins import prelude_builtin_names
 from echo.runtime.host import Host

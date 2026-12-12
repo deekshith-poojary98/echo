@@ -100,6 +100,10 @@ say(scores.mapValues(double));    // {"a": 2, "b": 4}
 say(mapValues(scores, fn(x: int) -> int { return x + 1; }));
 ```
 ```echo
+fn double(x: int) -> int {
+    return x * 2;
+}
+scores: hash = { a: 1, b: 2 };
 say(mapValues(items: scores, f: double));
 ```
 

@@ -257,6 +257,10 @@ say(nums.map(double));    // [2, 4, 6]
 say(map(nums, fn(x: int) -> int { return x + 1; }));    // [2, 3, 4]
 ```
 ```echo
+fn double(x: int) -> int {
+    return x * 2;
+}
+nums: list = [1, 2, 3];
 say(map(items: nums, f: double));
 ```
 
@@ -293,6 +297,11 @@ say(scores.filter(even));    // {"b": 2}
 say(filter(scores, even));
 ```
 ```echo
+fn even(x: int) -> bool {
+    return x % 2 == 0;
+}
+nums: list = [1, 2, 3, 4];
+scores: hash = { a: 1, b: 2 };
 say(filter(items: nums, f: even));
 say(filter(items: scores, f: even));
 ```
@@ -328,6 +337,10 @@ say(nums.reduce(0, add));    // 6
 say(reduce(["a", "b"], "", fn(acc: str, item: str) -> str { return acc + item; }));    // ab
 ```
 ```echo
+fn add(acc: int, x: int) -> int {
+    return acc + x;
+}
+nums: list = [1, 2, 3];
 say(reduce(items: nums, init: 0, f: add));
 ```
 
@@ -365,6 +378,12 @@ say(seen);                     // [1, 2, 3]
 say(forEach(nums, fn(x: int) { say(x); }));    // prints 1 2 3, then null
 ```
 ```echo
+seen: list = [];
+fn collect(x: int) {
+    use mut seen;
+    seen.push(x);
+}
+nums: list = [1, 2, 3];
 say(forEach(items: nums, f: collect));
 ```
 
@@ -399,6 +418,10 @@ say(nums.flatMap(wrap));    // [1, 1, 2, 2]
 say(flatMap([[1, 2], [3], []], fn(xs: list) -> list { return xs; }));    // [1, 2, 3]
 ```
 ```echo
+fn wrap(x: int) -> list {
+    return [x, x];
+}
+nums: list = [1, 2];
 say(flatMap(items: nums, f: wrap));
 ```
 
@@ -431,6 +454,10 @@ say(nums.some(even));    // true
 say(some(nums, fn(x: int) -> bool { return x > 10; }));    // false
 ```
 ```echo
+fn even(x: int) -> bool {
+    return x % 2 == 0;
+}
+nums: list = [1, 2, 3];
 say(some(items: nums, f: even));
 ```
 
@@ -463,6 +490,10 @@ say(nums.every(positive));    // true
 say(every(nums, fn(x: int) -> bool { return x % 2 == 0; }));    // false
 ```
 ```echo
+fn positive(x: int) -> bool {
+    return x > 0;
+}
+nums: list = [1, 2, 3];
 say(every(items: nums, f: positive));
 ```
 
@@ -496,6 +527,10 @@ say(findIndex(nums, fn(x: int) -> bool { return x == 9; }));    // -1
 say(nums.find(2));    // 1
 ```
 ```echo
+fn even(x: int) -> bool {
+    return x % 2 == 0;
+}
+nums: list = [1, 2, 3];
 say(findIndex(items: nums, f: even));
 ```
 
@@ -527,6 +562,8 @@ say(left.zip(right));    // [[1, 10], [2, 20]]
 say(zip([1], []));       // []
 ```
 ```echo
+left: list = [1, 2, 3];
+right: list = [10, 20];
 say(zip(left: left, right: right));
 ```
 
@@ -555,6 +592,7 @@ say(nums.unique());    // [1, 2, 3]
 say(unique([true, 1, true, 1]));    // [true, 1]
 ```
 ```echo
+nums: list = [1, 2, 1, 3, 2];
 say(unique(items: nums));
 ```
 
@@ -585,6 +623,7 @@ say(nums.chunk(2));    // [[1, 2], [3, 4], [5]]
 say(chunk([], 3));     // []
 ```
 ```echo
+nums: list = [1, 2, 3, 4, 5];
 say(chunk(items: nums, size: 2));
 ```
 
@@ -615,6 +654,7 @@ say(nums.flatten());    // [1, 2, 3]
 say(flatten([[[1]], [2]]));    // [[1], 2]
 ```
 ```echo
+nums: list = [[1, 2], [3], []];
 say(flatten(items: nums));
 ```
 
@@ -642,6 +682,10 @@ nums: list = [1, 2, 3, 4];
 say(nums.partition(fn(x: int) -> bool { return x % 2 == 0; }));    // [[2, 4], [1, 3]]
 ```
 ```echo
+fn even(x: int) -> bool {
+    return x % 2 == 0;
+}
+nums: list = [1, 2, 3, 4];
 say(partition(items: nums, f: even));
 ```
 

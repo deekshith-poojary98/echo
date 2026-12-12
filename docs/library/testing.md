@@ -26,6 +26,7 @@ This page is part of the [Library index](/library/index).
 **Example:**
 
 ```echo
+import fileExists from "std/fs";
 assert(fileExists("notes.txt"), "missing notes");
 ```
 

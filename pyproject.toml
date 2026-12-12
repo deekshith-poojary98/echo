@@ -24,9 +24,10 @@ Homepage = "https://deekshith-poojary98.github.io/echo/index.html"
 Repository = "https://github.com/deekshith-poojary98/echo"
 
 [project.optional-dependencies]
-dev = ["pytest>=8.0", "maturin>=1.7"]
-# Prebuilt wheels from crates/echo-vm (PyPI name echo-vm). Local: maturin develop.
-native = ["echo-vm==3.0.0"]
+dev = ["pytest>=8.0", "maturin>=1.7", "ruff>=0.8"]
+# echo-vm 3.0.0 is not on PyPI yet, so the extra must not pin an unpublished package.
+# Install the extension with maturin develop, or from a built wheel, after this extra.
+native = []
 
 [project.scripts]
 echo = "echo.cli.main:main"
@@ -54,3 +55,11 @@ markers = [
 manifest-path = "crates/echo-vm/Cargo.toml"
 module-name = "echo_vm"
 features = ["python"]
+
+[tool.ruff]
+target-version = "py310"
+src = ["src", "tests", "tools"]
+extend-exclude = [".venv", "docs", "audit", "dist"]
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F"]

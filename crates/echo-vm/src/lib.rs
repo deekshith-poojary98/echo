@@ -6,7 +6,7 @@ mod vm;
 
 pub use chunk::{Chunk, DecodeError};
 pub use value::Value;
-pub use vm::{Vm, VmError, VmResult};
+pub use vm::{Vm, VmError, VmResult, HOST_LINE};
 
 #[cfg(feature = "python")]
 mod python_api;

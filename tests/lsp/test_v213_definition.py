@@ -1,4 +1,3 @@
-from pathlib import Path
 
 from echo.lsp.definition import definition_at
 from echo.lsp.protocol import path_to_uri

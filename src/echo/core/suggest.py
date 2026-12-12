@@ -10,8 +10,14 @@ def did_you_mean(name: str, candidates: list[str] | set[str] | tuple[str, ...], 
     options = [item for item in candidates if item and item != name]
     if not options:
         return None
-    cutoff = 0.6 if len(name) > 2 else 0.5
+    cutoff = 0.72 if len(name) > 2 else 0.6
     matches = difflib.get_close_matches(name, options, n=n, cutoff=cutoff)
+    # Drop suggestions that only share a short prefix and are otherwise unrelated.
+    matches = [
+        item
+        for item in matches
+        if abs(len(item) - len(name)) <= max(3, len(name) // 2)
+    ]
     if not matches:
         return None
     if len(matches) == 1:

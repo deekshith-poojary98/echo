@@ -28,6 +28,9 @@ Also documents: `parseJsonOr`, `writeJson`.
 **Example:**
 
 ```echo
+import parseJson from "std/json";
+import parseJsonOr from "std/json";
+import writeJson from "std/json";
 data: dynamic = parseJson("{\"n\": 1}");
 maybe: dynamic = parseJsonOr("{", null);
 say(writeJson(data));
@@ -57,6 +60,9 @@ Also documents: `yamlParseOr`, `yamlWrite`.
 **Example:**
 
 ```echo
+import yamlParse from "std/yaml";
+import yamlParseOr from "std/yaml";
+import yamlWrite from "std/yaml";
 data: dynamic = yamlParse("n: 1\nok: true");
 maybe: dynamic = yamlParseOr(": [", null);
 say(yamlWrite(data));

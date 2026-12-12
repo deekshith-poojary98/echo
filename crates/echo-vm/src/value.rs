@@ -121,6 +121,30 @@ impl Heap {
     }
 }
 
+fn quote_echo(value: &str) -> String {
+    let escaped = value
+        .replace('\\', "\\\\")
+        .replace('"', "\\\"")
+        .replace('\n', "\\n")
+        .replace('\t', "\\t")
+        .replace('\r', "\\r");
+    format!("\"{escaped}\"")
+}
+
+fn class_label(
+    class_id: u32,
+    classes: Option<&[crate::chunk::ClassInfo]>,
+    class_names: Option<&[String]>,
+) -> String {
+    if let Some(class) = classes.and_then(|items| items.get(class_id as usize)) {
+        return class.name.clone();
+    }
+    class_names
+        .and_then(|names| names.get(class_id as usize))
+        .cloned()
+        .unwrap_or_else(|| "Instance".into())
+}
+
 impl Value {
     pub fn is_truthy(self, heap: &Heap) -> bool {
         match self {
@@ -150,6 +174,27 @@ impl Value {
     }
 
     pub fn display_with_classes(self, heap: &Heap, class_names: Option<&[String]>) -> String {
+        self.render(heap, false, &mut Vec::new(), None, class_names, None)
+    }
+
+    pub fn display_styled(
+        self,
+        heap: &Heap,
+        classes: Option<&[crate::chunk::ClassInfo]>,
+        functions: Option<&[crate::chunk::Function]>,
+    ) -> String {
+        self.render(heap, false, &mut Vec::new(), classes, None, functions)
+    }
+
+    fn render(
+        self,
+        heap: &Heap,
+        nested: bool,
+        seen: &mut Vec<(u8, u32)>,
+        classes: Option<&[crate::chunk::ClassInfo]>,
+        class_names: Option<&[String]>,
+        functions: Option<&[crate::chunk::Function]>,
+    ) -> String {
         match self {
             Value::Null => "null".into(),
             Value::Bool(b) => if b { "true" } else { "false" }.into(),
@@ -161,36 +206,89 @@ impl Value {
                     x.to_string()
                 }
             }
-            Value::Str(id) => heap.str(id).to_string(),
+            Value::Str(id) => {
+                let text = heap.str(id);
+                if nested {
+                    quote_echo(text)
+                } else {
+                    text.to_string()
+                }
+            }
             Value::List(id) => {
+                if seen.contains(&(1, id)) {
+                    return "[...]".into();
+                }
+                seen.push((1, id));
                 let xs = heap.list(id).borrow();
-                let parts: Vec<_> = xs.iter().map(|v| v.display(heap)).collect();
+                let parts: Vec<_> = xs
+                    .iter()
+                    .map(|v| v.render(heap, true, seen, classes, class_names, functions))
+                    .collect();
+                seen.pop();
                 format!("[{}]", parts.join(", "))
             }
             Value::Hash(id) => {
+                if seen.contains(&(2, id)) {
+                    return "{...}".into();
+                }
+                seen.push((2, id));
                 let h = heap.hash(id).borrow();
                 let parts: Vec<_> = h
                     .iter()
-                    .map(|(k, v)| format!("{k}: {}", v.display(heap)))
+                    .map(|(k, v)| {
+                        format!(
+                            "{}: {}",
+                            quote_echo(k),
+                            v.render(heap, true, seen, classes, class_names, functions)
+                        )
+                    })
                     .collect();
+                seen.pop();
                 format!("{{{}}}", parts.join(", "))
             }
-            Value::Function(idx) => format!("<fn#{idx}>"),
+            Value::Function(idx) => {
+                let name = functions
+                    .and_then(|items| items.get(idx as usize))
+                    .map(|f| f.name.as_str())
+                    .unwrap_or("");
+                if name.is_empty() {
+                    format!("<fn#{idx}>")
+                } else if name == "<lambda>" {
+                    "<fn>".into()
+                } else {
+                    format!("<fn {name}>")
+                }
+            }
             Value::Builtin(b) => format!("<builtin {b:?}>"),
             Value::HostBuiltin(id) => format!("<host {}>", heap.str(id)),
             Value::Instance(id) => {
                 let class_id = heap.instance_class_id(id);
+                if seen.contains(&(3, id)) {
+                    let name = class_label(class_id, classes, class_names);
+                    return format!("{name} {{...}}");
+                }
+                seen.push((3, id));
                 let fields = heap.instance_fields(id);
-                let name = class_names
-                    .and_then(|names| names.get(class_id as usize))
-                    .map(|s| s.as_str())
-                    .unwrap_or("Instance");
+                let name = class_label(class_id, classes, class_names);
                 let borrowed = fields.borrow();
+                let field_names = classes
+                    .and_then(|items| items.get(class_id as usize))
+                    .map(|c| c.field_names.clone())
+                    .unwrap_or_default();
                 let parts: Vec<_> = borrowed
                     .iter()
-                    .map(|v| v.display_with_classes(heap, class_names))
+                    .enumerate()
+                    .map(|(i, v)| {
+                        let rendered = v.render(heap, true, seen, classes, class_names, functions);
+                        if let Some(field) = field_names.get(i) {
+                            format!("{field}: {rendered}")
+                        } else {
+                            rendered
+                        }
+                    })
                     .collect();
-                format!("{name} {{ {} }}", parts.join(", "))
+                seen.pop();
+                format!("{name} {{{}}}", parts.join(", "))
             }
         }
     }

@@ -66,6 +66,8 @@ The program may continue. Two shapes, pick on purpose.
 **Inquiry** when presence is the question:
 
 ```echo
+import readFile from "std/fs";
+import fileExists from "std/fs";
 if fileExists("notes.txt") {
     text: str = readFile("notes.txt");
 }
@@ -74,9 +76,13 @@ if fileExists("notes.txt") {
 **Fallback twin** when a default is enough (same shape as `envOr`):
 
 ```echo
+import parseJsonOr from "std/json";
+import readFileOr from "std/fs";
+import envOr from "std/os";
 home: str = envOr("HOME", "");
 text: str = readFileOr("notes.txt", "");
 data: dynamic = parseJsonOr(text, null);
+raw: str = "0";
 n: int = asIntOr(raw, 0);
 ```
 

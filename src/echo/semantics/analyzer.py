@@ -67,7 +67,6 @@ from echo.frontend.ast.nodes import (
     list_pattern_fixed,
     list_pattern_rest,
     hash_pattern_fixed,
-    hash_pattern_rest,
 )
 from echo.frontend.tokens import TokenType
 from echo.runtime.builtins import (
@@ -94,6 +93,76 @@ from echo.semantics.modules import ModuleSymbols
 from echo.semantics.scope import Scope
 from echo.semantics.levels import feature_allowed, feature_help
 from echo.semantics.symbols import Symbol, SymbolKind
+
+
+def _typed_name(name: str) -> str:
+    if name == "return value" or name.startswith("argument "):
+        return name
+    return f"variable '{name}'"
+
+
+_PEELED_MODULES = {
+    "abs": "std/math",
+    "floor": "std/math",
+    "ceil": "std/math",
+    "min": "std/math",
+    "max": "std/math",
+    "random": "std/random",
+    "randomInt": "std/random",
+    "parseJson": "std/json",
+    "parseJsonOr": "std/json",
+    "writeJson": "std/json",
+    "readFile": "std/fs",
+    "readFileOr": "std/fs",
+    "writeFile": "std/fs",
+    "fileExists": "std/fs",
+    "isDir": "std/fs",
+    "listFiles": "std/fs",
+    "mkdir": "std/fs",
+    "mkdirAll": "std/fs",
+    "removeFile": "std/fs",
+    "removeTree": "std/fs",
+    "copyFile": "std/fs",
+    "pathJoin": "std/fs",
+    "cwd": "std/fs",
+    "env": "std/os",
+    "envOr": "std/os",
+    "args": "std/os",
+    "run": "std/os",
+    "now": "std/time",
+    "wait": "std/time",
+    "formatTime": "std/time",
+    "parseTime": "std/time",
+    "days": "std/time",
+    "hours": "std/time",
+    "minutes": "std/time",
+    "regexMatch": "std/re",
+    "regexFind": "std/re",
+    "regexReplace": "std/re",
+    "regexSplit": "std/re",
+    "base64Encode": "std/base64",
+    "base64Decode": "std/base64",
+    "urlEncode": "std/url",
+    "urlDecode": "std/url",
+    "urlJoin": "std/url",
+    "urlQuery": "std/url",
+    "yamlParse": "std/yaml",
+    "yamlParseOr": "std/yaml",
+    "yamlWrite": "std/yaml",
+    "httpGet": "std/http",
+    "httpPost": "std/http",
+    "httpGetOr": "std/http",
+    "httpPostOr": "std/http",
+    "httpOk": "std/http",
+    "httpRedirect": "std/http",
+}
+
+
+def _peeled_import_hint(name: str) -> str | None:
+    module = _PEELED_MODULES.get(name)
+    if module is None:
+        return None
+    return f'Import it with `import {name} from "{module}";`.'
 
 
 class SemanticAnalyzer:
@@ -908,10 +977,11 @@ class SemanticAnalyzer:
         if isinstance(expression, VariableExpression):
             if scope.resolve(expression.name) is None:
                 hint = did_you_mean(expression.name, scope.known_names())
+                peeled = _peeled_import_hint(expression.name)
                 raise SemanticError(
                     f"Variable '{expression.name}' is not defined",
                     expression.location,
-                    help_text=hint or "Declare the variable with a type before using it.",
+                    help_text=peeled or hint or "Declare the variable with a type before using it.",
                     code="E1002",
                 )
         elif isinstance(expression, BinaryExpression):
@@ -927,10 +997,12 @@ class SemanticAnalyzer:
                     self._check_positional_construction(class_type, expression, scope)
                 elif symbol is None:
                     hint = did_you_mean(expression.callee.name, scope.known_names())
+                    peeled = _peeled_import_hint(expression.callee.name)
                     raise SemanticError(
                         f"Function '{expression.callee.name}' is not defined",
                         expression.location,
-                        help_text=hint
+                        help_text=peeled
+                        or hint
                         or "Define the function with 'fn name(...) { ... }' before calling it.",
                         code="E1010",
                     )
@@ -1185,7 +1257,7 @@ class SemanticAnalyzer:
                         expected,
                         scope,
                         expression.location,
-                        argument.name,
+                        f"argument '{argument.name}'",
                     )
                 continue
             if positional_index < len(required):
@@ -1198,7 +1270,7 @@ class SemanticAnalyzer:
                         expected,
                         scope,
                         expression.location,
-                        parameter.name,
+                        f"argument '{parameter.name}'",
                     )
                 continue
             if variadic is not None:
@@ -1209,7 +1281,7 @@ class SemanticAnalyzer:
                         expected,
                         scope,
                         expression.location,
-                        variadic.name,
+                        f"argument '{variadic.name}'",
                     )
 
     def _check_function_type_arity(self, function_type: FunctionType, expression: CallExpression) -> None:
@@ -1263,7 +1335,7 @@ class SemanticAnalyzer:
                 non_fn = [m for m in expected.members if not isinstance(m, FunctionType)]
                 if not non_fn:
                     raise SemanticError(
-                        f"Cannot assign fn to {format_type(expected)} variable '{name}'",
+                        f"Cannot assign fn to {format_type(expected)} {_typed_name(name)}",
                         location,
                         code="E2001",
                     )
@@ -1305,7 +1377,7 @@ class SemanticAnalyzer:
         if signature is None:
             return
         raise SemanticError(
-            f"Cannot assign fn to {format_type(expected)} variable '{name}'",
+            f"Cannot assign fn to {format_type(expected)} {_typed_name(name)}",
             location,
             code="E2001",
         )
@@ -1851,7 +1923,7 @@ class SemanticAnalyzer:
                     return
                 if isinstance(symbol.declared_type, ObjectType):
                     raise SemanticError(
-                        f"Cannot assign {format_type(symbol.declared_type)} to {format_type(expected)} variable '{name}'",
+                        f"Cannot assign {format_type(symbol.declared_type)} to {format_type(expected)} {_typed_name(name)}",
                         location,
                         help_text="An open hash type is not assignable to an exact type (it might have extra fields).",
                         code="E2001",
@@ -1866,7 +1938,7 @@ class SemanticAnalyzer:
                 if type_assignable(actual, expected):
                     return
                 raise SemanticError(
-                    f"Cannot assign {format_type(actual)} to {format_type(expected)} variable '{name}'",
+                    f"Cannot assign {format_type(actual)} to {format_type(expected)} {_typed_name(name)}",
                     location,
                     code="E2001",
                 )
@@ -1875,7 +1947,7 @@ class SemanticAnalyzer:
             if type_assignable(inferred, expected):
                 return
             raise SemanticError(
-                f"Cannot assign {format_type(inferred)} to {format_type(expected)} variable '{name}'",
+                f"Cannot assign {format_type(inferred)} to {format_type(expected)} {_typed_name(name)}",
                 location,
                 code="E2001",
             )
@@ -1957,14 +2029,14 @@ class SemanticAnalyzer:
             ]
             if other_members:
                 raise SemanticError(
-                    f"Cannot assign hash to {format_type(expected)} variable '{name}'",
+                    f"Cannot assign hash to {format_type(expected)} {_typed_name(name)}",
                     location,
                     code="E2001",
                 )
             if errors and all(exc.code in {"E3208", "E3209"} for exc in errors):
                 raise errors[0]
             raise SemanticError(
-                f"Cannot assign hash to {format_type(expected)} variable '{name}'",
+                f"Cannot assign hash to {format_type(expected)} {_typed_name(name)}",
                 location,
                 code="E2001",
             )
@@ -1977,7 +2049,7 @@ class SemanticAnalyzer:
             if isinstance(symbol.declared_type, (ObjectType, UnionType)):
                 raise SemanticError(
                     f"Cannot assign {format_type(symbol.declared_type)} to {format_type(expected)} "
-                    f"variable '{name}'",
+                    f"{_typed_name(name)}",
                     location,
                     code="E2001",
                 )
@@ -1987,7 +2059,7 @@ class SemanticAnalyzer:
             if type_assignable(inferred, expected):
                 return
             raise SemanticError(
-                f"Cannot assign {format_type(inferred)} to {format_type(expected)} variable '{name}'",
+                f"Cannot assign {format_type(inferred)} to {format_type(expected)} {_typed_name(name)}",
                 location,
                 code="E2001",
             )
@@ -2060,7 +2132,7 @@ class SemanticAnalyzer:
         raise SemanticError(
             f"Cannot modify outer variable '{name}' without 'use mut'",
             node.location,
-            help_text=f"Use 'use mut {name};' inside the function before mutating that imported variable.",
+            help_text=f"Use 'use mut {name};' inside the function before mutating that outer variable.",
             code="E2003",
         )
 

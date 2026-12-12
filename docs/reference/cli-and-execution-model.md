@@ -24,7 +24,11 @@ elang --runtime native program.echo
 elang --runtime python program.echo
 ```
 
-Default runtime is the Python tree-walker (`python`). `--runtime native` compiles the analyzed AST to bytecode and runs the Rust VM (**3.0.0**, experimental subset). Unsupported constructs abort with **E3901**. Build the extension with maturin — [native VM dev](/project/native-vm-dev).
+Default runtime is `--runtime auto`: a single-file program uses the Rust VM when `echo_vm` is installed, and otherwise the Python tree-walker. `--runtime native` compiles the analyzed AST to bytecode and runs the Rust VM (**3.0.0**). Unsupported constructs abort with **E3901**. Under `auto`, fallback to Python happens only before native execution starts (missing extension, import graphs, or **E3901**). A native runtime error is reported and the program is not run again. Build the extension with maturin — [native VM dev](/project/native-vm-dev).
+
+`say` writes to stdout. `eprint` writes to stderr. Diagnostics are printed separately from program output.
+
+Echo requires Python **3.10 or newer**. CI runs the test suite on Python 3.11 and builds docs with Python 3.12.
 
 ### Plain output mode
 
@@ -34,7 +38,7 @@ elang program.echo --plain
 
 `--plain` drops Rich panels for simple text diagnostics.
 
-Known quirk (product bug, not a docs fiction): when an abort includes a call stack, plain mode may print a doubled header `Stack: Stack:` because the printer prefixes `Stack:` onto a body that already starts with `Stack:`. Rich (non-plain) output does not show that doubled title the same way. See [Errors and Troubleshooting](/errors-diagnostics/errors-and-troubleshooting#plain-mode-stack-header).
+When an abort includes a call stack, the printer labels it `Stack:` once. Repeated identical frames are collapsed to a count. See [Errors and Troubleshooting](/errors-diagnostics/errors-and-troubleshooting#plain-mode-stack-header).
 
 ### Prelude policy (require-std by default)
 

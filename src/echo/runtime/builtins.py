@@ -8,28 +8,20 @@ from pathlib import Path
 
 from echo.core.dateutil import days, format_time, hours, minutes, parse_time
 from echo.core.base64util import base64_decode, base64_encode
-from echo.core.hashes import ensure, hash_has, require_hash, take, take_last, wipe
+from echo.core.hashes import hash_has, require_hash
 from echo.core.httputil import http_get, http_ok, http_post, http_redirect
 from echo.core.jsonutil import parse_json, write_json
 from echo.core.yamlutil import parse_yaml, write_yaml
 from echo.core.urlutil import url_decode, url_encode, url_join, url_query
 from echo.core.lists import (
-    count_of,
-    empty,
-    find,
-    insert_at,
     join_strings,
     list_contains,
-    pull,
-    push,
-    remove_value,
     require_list,
     reverse_list,
     slice_sequence,
 )
 from echo.core.regexutil import regex_find, regex_match, regex_replace, regex_split
 from echo.core.strings import (
-    apply_format,
     replace_first_string,
     replace_string,
     require_string,
@@ -48,7 +40,7 @@ from echo.runtime.functions import EchoBuiltin
 from echo.runtime.host import Host
 from echo.runtime.operators import echo_equal
 from echo.runtime.testing import TestSession
-from echo.runtime.values import echo_type_name, format_value, is_truthy, stringify
+from echo.runtime.values import format_value, is_truthy, stringify
 
 BUILTIN_NAMES = frozenset(
     {

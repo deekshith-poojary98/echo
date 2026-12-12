@@ -13,7 +13,9 @@ from echo.errors import (
     EchoNameError,
     EchoTypeError,
     LexError,
+    ModuleGraphError,
     ModuleLoadError,
+    ModuleResolveError,
     MutationError,
     ParseError,
     SemanticError,
@@ -32,7 +34,6 @@ from echo.runtime.context import Environment
 from echo.runtime.functions import EchoFunction
 from echo.runtime.host import Host, resolve_filesystem_path
 from echo.runtime.interpreter import Interpreter
-from echo.runtime.builtins import builtin_names
 from echo.runtime.values import echo_print
 from echo.semantics.analyzer import SemanticAnalyzer
 from echo.semantics.modules import ModuleSymbols
@@ -301,6 +302,8 @@ def _category(error: EchoError) -> str:
         return "Index Error"
     if isinstance(error, MutationError):
         return "Mutation Error"
+    if isinstance(error, (ModuleResolveError, ModuleGraphError, ModuleLoadError)):
+        return "Module Error"
     return "Execution Error"
 
 
@@ -329,9 +332,19 @@ def _print_stack(interpreter: Interpreter, plain: bool) -> None:
     snapshot = interpreter.stack_snapshot()
     if not snapshot:
         return
-    lines = ["Stack:"]
-    for frame in snapshot:
+    lines: list[str] = []
+    index = 0
+    while index < len(snapshot):
+        frame = snapshot[index]
+        run = 1
+        while index + run < len(snapshot) and snapshot[index + run] == frame:
+            run += 1
         lines.append(f"  {frame}")
+        if run > 1:
+            lines.append(f"  ... {run - 1} more identical frames")
+            index += run
+            continue
+        index += 1
     _print_plain_error("Stack", "\n".join(lines), plain)
 
 
