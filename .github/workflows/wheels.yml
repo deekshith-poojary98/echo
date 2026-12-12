@@ -34,7 +34,9 @@ jobs:
           working-directory: crates/echo-vm
           command: build
           args: --release --out dist --features python
-          sccache: "true"
+          # sccache inside the manylinux container fails the Linux wheel build
+          # (docker exits 1). Host builds on macOS/Windows are unaffected.
+          sccache: "false"
           manylinux: auto
       - name: Upload wheels
         uses: actions/upload-artifact@v4
