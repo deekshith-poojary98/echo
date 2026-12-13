@@ -368,6 +368,47 @@ r = Rect { width: 1, length: 2 };
 say(r.length);
 """,
     ),
+    (
+        "structural_equality",
+        """
+class Point {
+  new { x: int; y: int; }
+}
+xs = [1, 2];
+ys = [1, 2];
+say(xs == ys);
+say(xs == xs);
+say([1] == [2]);
+say({"a": 1} == {"a": 1});
+say({"a": 1} == {"a": 2});
+say([true] == [1]);
+nested = [[1, 2], [3]];
+say(nested.contains([1, 2]));
+a: Point = Point { x: 1, y: 2 };
+b: Point = Point { x: 1, y: 2 };
+c: Point = Point { x: 1, y: 3 };
+say(a == b);
+say(a == c);
+""",
+    ),
+    (
+        "cyclic_list_equality",
+        """
+left: list = [];
+left.push(left);
+right: list = [];
+right.push(right);
+say(left == left);
+say(left == right);
+mixed: list = [];
+mixed.push(true);
+mixed.push(mixed);
+other: list = [];
+other.push(1);
+other.push(other);
+say(mixed == other);
+""",
+    ),
 ]
 
 @require_vm

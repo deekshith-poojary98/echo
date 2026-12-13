@@ -335,8 +335,8 @@ impl Vm {
                         (OP_LE, Value::Int(x), Value::Int(y)) => x <= y,
                         (OP_GT, Value::Int(x), Value::Int(y)) => x > y,
                         (OP_GE, Value::Int(x), Value::Int(y)) => x >= y,
-                        (OP_EQ, _, _) => equals(a, b, &heap),
-                        (OP_NE, _, _) => !equals(a, b, &heap),
+                        (OP_EQ, _, _) => equals(a, b, &heap).map_err(|m| e(&m, lines, op_ip))?,
+                        (OP_NE, _, _) => !equals(a, b, &heap).map_err(|m| e(&m, lines, op_ip))?,
                         _ => {
                             let ord = compare(a, b, &heap).map_err(|m| e(&m, lines, op_ip))?;
                             matches!(
@@ -963,8 +963,13 @@ impl Vm {
                         Ok(Value::Bool(heap.str(id).contains(heap.str(part_id))))
                     }
                     Value::List(id) => {
-                        let xs = heap.list(id).borrow();
-                        Ok(Value::Bool(xs.iter().any(|item| equals(*item, part, heap))))
+                        let items = heap.list(id).borrow().clone();
+                        for item in items {
+                            if equals(item, part, heap)? {
+                                return Ok(Value::Bool(true));
+                            }
+                        }
+                        Ok(Value::Bool(false))
                     }
                     _ => Err("contains() can only be called on lists or strings".into()),
                 }
@@ -1261,8 +1266,8 @@ impl Vm {
                     sp -= 1;
                     let a = stack[sp];
                     let result = match op {
-                        OP_EQ => equals(a, b, heap),
-                        OP_NE => !equals(a, b, heap),
+                        OP_EQ => equals(a, b, heap)?,
+                        OP_NE => !equals(a, b, heap)?,
                         _ => {
                             let ord = compare(a, b, heap)?;
                             matches!(
