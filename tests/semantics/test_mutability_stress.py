@@ -1,3 +1,5 @@
+import pytest
+
 from helpers import run_echo
 
 
@@ -270,7 +272,61 @@ fn add(items: list) {
 nums: list = [1, 2];
 add(nums);
 say(nums);
+say(nums[2]);
 """
     )
     assert result.exit_code == 0
-    assert result.output.strip() == "[1, 2, 3]"
+    assert result.lines == ["[1, 2, 3]", "3"]
+
+
+@pytest.mark.parametrize(
+    "mutation, index, expected",
+    [
+        ("xs.push(7)", 0, "7"),
+        ("xs.insertAt(0, 8)", 0, "8"),
+        ("xs.merge([2, 3])", 1, "3"),
+        ("while xs.length() < 3 { xs.push(4) }", 2, "4"),
+        ("for i: int in 1..3 { xs.push(i) }", 2, "3"),
+        ("foreach v: int in [4, 5] { xs.push(v) }", 1, "5"),
+    ],
+)
+def test_list_index_after_growth(mutation, index, expected):
+    result = run_echo(f"xs: list = []\n{mutation}\nsay(xs[{index}])")
+    assert result.exit_code == 0, result.output
+    assert result.output.strip() == expected
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "xs.push(xs[0]);",
+        "say(xs); xs.reverse(); say(xs[0]);",
+        "ys: list = []; ys.merge(xs); say(xs[0]);",
+    ],
+)
+def test_list_index_still_checked_before_any_growth(statement):
+    result = run_echo(f"xs: list = [];\n{statement}")
+    assert result.exit_code == 1
+    assert "Semantic Error" in result.output
+    assert "E2715" in result.output
+
+
+def test_frozen_list_keeps_its_length_across_calls():
+    result = run_echo(
+        """
+fn inspect(items: list) { say(items); }
+const xs: list = [];
+inspect(xs);
+say(xs[0]);
+"""
+    )
+    assert result.exit_code == 1
+    assert "Semantic Error" in result.output
+    assert "E2715" in result.output
+
+
+def test_invalid_index_after_push_is_checked_at_runtime():
+    result = run_echo("xs: list = []; xs.push(7); say(xs[1]);")
+    assert result.exit_code == 1
+    assert "Index Error" in result.output
+    assert "E2715" in result.output
