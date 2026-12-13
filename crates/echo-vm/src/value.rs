@@ -390,19 +390,109 @@ pub fn neg(a: Value) -> Result<Value, String> {
 }
 
 #[inline(always)]
-pub fn equals(a: Value, b: Value, heap: &Heap) -> bool {
+pub fn equals(a: Value, b: Value, heap: &Heap) -> Result<bool, String> {
+    equals_rec(a, b, heap, &mut Vec::new(), 0)
+}
+
+fn equals_rec(
+    a: Value,
+    b: Value,
+    heap: &Heap,
+    seen: &mut Vec<(u8, u32, u8, u32)>,
+    depth: u32,
+) -> Result<bool, String> {
+    if depth > 200 {
+        return Err("Cannot compare values nested too deeply".into());
+    }
     match (a, b) {
-        (Value::Null, Value::Null) => true,
-        (Value::Bool(x), Value::Bool(y)) => x == y,
-        (Value::Int(x), Value::Int(y)) => x == y,
-        (Value::Float(x), Value::Float(y)) => x == y,
-        (Value::Int(x), Value::Float(y)) => x as f64 == y,
-        (Value::Float(x), Value::Int(y)) => x == y as f64,
-        (Value::Str(x), Value::Str(y)) => heap.str(x) == heap.str(y),
-        (Value::Function(x), Value::Function(y)) => x == y,
-        (Value::Builtin(x), Value::Builtin(y)) => x == y,
-        (Value::HostBuiltin(x), Value::HostBuiltin(y)) => x == y,
-        _ => false,
+        (Value::List(x), Value::List(y)) if x == y => return Ok(true),
+        (Value::Hash(x), Value::Hash(y)) if x == y => return Ok(true),
+        (Value::Instance(x), Value::Instance(y)) if x == y => return Ok(true),
+        (Value::Str(x), Value::Str(y)) if x == y => return Ok(true),
+        _ => {}
+    }
+    match (a, b) {
+        (Value::Null, Value::Null) => Ok(true),
+        (Value::Bool(x), Value::Bool(y)) => Ok(x == y),
+        (Value::Int(x), Value::Int(y)) => Ok(x == y),
+        (Value::Float(x), Value::Float(y)) => Ok(x == y),
+        (Value::Int(x), Value::Float(y)) => Ok(x as f64 == y),
+        (Value::Float(x), Value::Int(y)) => Ok(x == y as f64),
+        (Value::Str(x), Value::Str(y)) => Ok(heap.str(x) == heap.str(y)),
+        (Value::Function(x), Value::Function(y)) => Ok(x == y),
+        (Value::Builtin(x), Value::Builtin(y)) => Ok(x == y),
+        (Value::HostBuiltin(x), Value::HostBuiltin(y)) => Ok(heap.str(x) == heap.str(y)),
+        (Value::List(x), Value::List(y)) => {
+            let pair = (1u8, x, 1u8, y);
+            if seen.contains(&pair) {
+                return Ok(true);
+            }
+            let (left, right) = {
+                let xs = heap.list(x).borrow();
+                let ys = heap.list(y).borrow();
+                if xs.len() != ys.len() {
+                    return Ok(false);
+                }
+                (xs.clone(), ys.clone())
+            };
+            seen.push(pair);
+            for (left_item, right_item) in left.iter().zip(right.iter()) {
+                if !equals_rec(*left_item, *right_item, heap, seen, depth + 1)? {
+                    return Ok(false);
+                }
+            }
+            Ok(true)
+        }
+        (Value::Hash(x), Value::Hash(y)) => {
+            let pair = (2u8, x, 2u8, y);
+            if seen.contains(&pair) {
+                return Ok(true);
+            }
+            let (left, right) = {
+                let xs = heap.hash(x).borrow();
+                let ys = heap.hash(y).borrow();
+                if xs.len() != ys.len() {
+                    return Ok(false);
+                }
+                (xs.clone(), ys.clone())
+            };
+            seen.push(pair);
+            for (key, left_val) in &left {
+                let Some((_, right_val)) = right.iter().find(|(k, _)| k.as_ref() == key.as_ref())
+                else {
+                    return Ok(false);
+                };
+                if !equals_rec(*left_val, *right_val, heap, seen, depth + 1)? {
+                    return Ok(false);
+                }
+            }
+            Ok(true)
+        }
+        (Value::Instance(x), Value::Instance(y)) => {
+            if heap.instance_class_id(x) != heap.instance_class_id(y) {
+                return Ok(false);
+            }
+            let pair = (3u8, x, 3u8, y);
+            if seen.contains(&pair) {
+                return Ok(true);
+            }
+            let (left, right) = {
+                let xs = heap.instance_fields(x).borrow();
+                let ys = heap.instance_fields(y).borrow();
+                if xs.len() != ys.len() {
+                    return Ok(false);
+                }
+                (xs.clone(), ys.clone())
+            };
+            seen.push(pair);
+            for (left_item, right_item) in left.iter().zip(right.iter()) {
+                if !equals_rec(*left_item, *right_item, heap, seen, depth + 1)? {
+                    return Ok(false);
+                }
+            }
+            Ok(true)
+        }
+        _ => Ok(false),
     }
 }
 
@@ -444,5 +534,80 @@ fn cmp_f64(a: f64, b: f64) -> OrderingLike {
         OrderingLike::Greater
     } else {
         OrderingLike::Equal
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lists_and_hashes_compare_structurally() {
+        let mut heap = Heap::default();
+        let left = heap.alloc_list(vec![Value::Int(1), Value::Int(2)]);
+        let right = heap.alloc_list(vec![Value::Int(1), Value::Int(2)]);
+        let other = heap.alloc_list(vec![Value::Int(1)]);
+        assert_eq!(equals(left, right, &heap), Ok(true));
+        assert_eq!(equals(left, left, &heap), Ok(true));
+        assert_eq!(equals(left, other, &heap), Ok(false));
+
+        let key = heap.alloc_str("a");
+        let Value::Str(key_id) = key else {
+            panic!("str")
+        };
+        let h1 = heap.alloc_hash(vec![(Rc::<str>::from(heap.str(key_id)), Value::Int(1))]);
+        let h2 = heap.alloc_hash(vec![(Rc::<str>::from("a"), Value::Int(1))]);
+        let h3 = heap.alloc_hash(vec![(Rc::<str>::from("a"), Value::Int(2))]);
+        assert_eq!(equals(h1, h2, &heap), Ok(true));
+        assert_eq!(equals(h1, h3, &heap), Ok(false));
+    }
+
+    #[test]
+    fn nested_true_is_not_equal_to_nested_one() {
+        let mut heap = Heap::default();
+        let left = heap.alloc_list(vec![Value::Bool(true)]);
+        let right = heap.alloc_list(vec![Value::Int(1)]);
+        assert_eq!(equals(left, right, &heap), Ok(false));
+    }
+
+    #[test]
+    fn cyclic_lists_compare_without_stack_overflow() {
+        let mut heap = Heap::default();
+        let left = heap.alloc_list(vec![]);
+        let right = heap.alloc_list(vec![]);
+        let Value::List(left_id) = left else {
+            panic!("list")
+        };
+        let Value::List(right_id) = right else {
+            panic!("list")
+        };
+        heap.list(left_id).borrow_mut().push(left);
+        heap.list(right_id).borrow_mut().push(right);
+        assert_eq!(equals(left, left, &heap), Ok(true));
+        assert_eq!(equals(left, right, &heap), Ok(true));
+
+        let mixed = heap.alloc_list(vec![Value::Bool(true)]);
+        let other = heap.alloc_list(vec![Value::Int(1)]);
+        let Value::List(mixed_id) = mixed else {
+            panic!("list")
+        };
+        let Value::List(other_id) = other else {
+            panic!("list")
+        };
+        heap.list(mixed_id).borrow_mut().push(mixed);
+        heap.list(other_id).borrow_mut().push(other);
+        assert_eq!(equals(mixed, other, &heap), Ok(false));
+    }
+
+    #[test]
+    fn instances_compare_fieldwise_within_class() {
+        let mut heap = Heap::default();
+        let a = heap.alloc_instance(0, vec![Value::Int(3), Value::Int(4)]);
+        let b = heap.alloc_instance(0, vec![Value::Int(3), Value::Int(4)]);
+        let c = heap.alloc_instance(0, vec![Value::Int(3), Value::Int(5)]);
+        let d = heap.alloc_instance(1, vec![Value::Int(3), Value::Int(4)]);
+        assert_eq!(equals(a, b, &heap), Ok(true));
+        assert_eq!(equals(a, c, &heap), Ok(false));
+        assert_eq!(equals(a, d, &heap), Ok(false));
     }
 }
