@@ -118,6 +118,7 @@ _LIST_METHODS = frozenset({
     "findIndex", "zip", "unique", "flatten", "partition", "chunk", "asString",
     "type", "default", "trace", "indexOf",
 })
+_LIST_RESIZING_METHODS = frozenset({"push", "insertAt", "merge", "pull", "removeValue", "empty"})
 _HASH_METHODS = frozenset({
     "length", "keys", "values", "pairs", "clone", "merge", "wipe", "take",
     "take_last", "ensure", "has", "filter", "mapValues", "asString", "type",
@@ -1137,6 +1138,7 @@ class SemanticAnalyzer:
                 self._expression(argument.value, scope)
             if isinstance(expression.callee, MemberExpression):
                 self._check_method_static(expression.callee, scope)
+            self._forget_call_list_lengths(expression, scope)
         elif isinstance(expression, MemberExpression):
             unbound = self._unbound_class_method_type(expression, scope)
             if unbound is not None:
@@ -2653,6 +2655,36 @@ class SemanticAnalyzer:
             return
         self._const_values.pop((id(owner), name), None)
         self._const_shapes.pop((id(owner), name), None)
+
+    def _forget_list_length(self, scope: Scope, expression: Expression) -> None:
+        if not isinstance(expression, VariableExpression):
+            return
+        owner = self._binding_scope(scope, expression.name)
+        if owner is None or owner.symbols[expression.name].const:
+            return
+        key = (id(owner), expression.name)
+        shape = self._const_shapes.get(key)
+        if isinstance(shape, tuple) and shape[0] == "list":
+            del self._const_shapes[key]
+
+    def _forget_call_list_lengths(self, call: CallExpression, scope: Scope) -> None:
+        # Arguments are evaluated before the call can change the list.
+        callee = call.callee
+        if isinstance(callee, MemberExpression):
+            if callee.name in _LIST_RESIZING_METHODS:
+                self._forget_list_length(scope, callee.object)
+            if callee.name in self._methods_for(self._static_type_name(callee.object, scope)):
+                return
+        elif isinstance(callee, VariableExpression):
+            symbol = scope.resolve(callee.name)
+            if symbol is not None and symbol.builtin:
+                if callee.name in _LIST_RESIZING_METHODS and call.arguments:
+                    self._forget_list_length(scope, call.arguments[0].value)
+                return
+
+        # User code can resize a list through a parameter.
+        for argument in call.arguments:
+            self._forget_list_length(scope, argument.value)
 
     def _lookup_constant(self, scope: Scope, name: str) -> object:
         owner = self._binding_scope(scope, name)
