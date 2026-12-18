@@ -194,6 +194,13 @@ say(h["b"]);
 """,
     ),
     (
+        "hash_stored_null",
+        """
+h = { "a": null };
+say(h["a"]);
+""",
+    ),
+    (
         "string_literal_and_concat_interp",
         """
 name = "Echo";
@@ -460,6 +467,32 @@ def test_native_div_by_zero_aborts():
     result = run_echo("say(1 / 0);\n", host=Host(require_std=True), runtime="native")
     assert result.exit_code != 0
     assert "division" in result.output.lower() or "Error" in result.output or result.exit_code == 1
+
+
+def test_native_runtime_error_maps_missing_hash_key():
+    from echo.runtime.native import _native_runtime_error
+
+    error = _native_runtime_error(
+        "Key 'b' not found in hash (line 2)",
+        "<t>",
+        'h = { "a": 1 };\nsay(h["b"]);\n',
+    )
+    assert error.code == "E2711"
+    assert error.message == "Key 'b' not found in hash"
+
+
+@require_vm
+def test_native_missing_hash_key_is_e2711():
+    from echo.errors import EchoRuntimeError
+    from echo.runtime.native import run_native_source
+
+    with pytest.raises(EchoRuntimeError) as exc:
+        run_native_source(
+            'h = { "a": 1 };\nsay(h["b"]);\n',
+            host=Host(require_std=True),
+        )
+    assert exc.value.code == "E2711"
+    assert "Key 'b' not found in hash" in exc.value.message
 
 
 @require_vm
