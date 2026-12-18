@@ -537,7 +537,9 @@ impl Vm {
                                 .iter()
                                 .find(|(k, _)| k.as_ref() == key)
                                 .map(|(_, v)| *v)
-                                .unwrap_or(Value::Null)
+                                .ok_or_else(|| {
+                                    e(&format!("Key '{key}' not found in hash"), lines, op_ip)
+                                })?
                         }
                         Value::Str(id) => {
                             let i = idx.as_index().map_err(|m| e(&m, lines, op_ip))?;

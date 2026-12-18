@@ -186,6 +186,21 @@ h["missing"]["b"] = 2;
     )
     assert result.exit_code == 1
     assert_no_python_leak(result)
+    assert "E2711" in result.output
+    assert "Key 'missing' not found in hash" in result.output
+
+
+def test_missing_hash_key_lookup_is_e2711():
+    result = run_echo(
+        """
+h: hash = { "a": 1 };
+say(h["b"]);
+"""
+    )
+    assert result.exit_code == 1
+    assert_no_python_leak(result)
+    assert "E2711" in result.output
+    assert "Key 'b' not found in hash" in result.output
 
 
 def test_as_int_invalid_does_not_mention_python_literal():

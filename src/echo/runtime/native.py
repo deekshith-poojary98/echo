@@ -182,7 +182,9 @@ def _native_runtime_error(message: str, filename: str, source: str = "") -> Echo
         text = text[: match.start()]
     code = "E3902"
     lowered = text.lower()
-    if "index out of range" in lowered:
+    if "not found in hash" in lowered:
+        code = "E2711"
+    elif "index out of range" in lowered:
         code = "E2715"
     elif "modulo by zero" in lowered or "remainder by zero" in lowered:
         code = "E2103"
@@ -207,7 +209,7 @@ def _native_column(source: str, line: int, code: str) -> int:
     if line > len(lines):
         return 1
     text = lines[line - 1]
-    marker = {"E2102": "/", "E2103": "%", "E2715": "["}.get(code)
+    marker = {"E2102": "/", "E2103": "%", "E2711": "[", "E2715": "["}.get(code)
     if marker:
         found = text.find(marker)
         if found >= 0:
