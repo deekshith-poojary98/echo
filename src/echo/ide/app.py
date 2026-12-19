@@ -264,7 +264,7 @@ class Explorer(tk.Frame):
     """
 
     ROW = 26
-    INDENT_PX = 16
+    INDENT_PX = 20
     FOLDER = "#e0b45a"
     FOLDER_OPEN = "#f2cc7e"
     PAGE = "#8b95a9"
@@ -417,6 +417,10 @@ class Explorer(tk.Frame):
             elif index == self._hover:
                 canvas.create_rectangle(0, y, width, y + self.ROW, fill=Palette.surface_hi, outline="")
             x = 10 + depth * self.INDENT_PX
+            # Indent guides: one faint line per open ancestor, through the chevron column.
+            for level in range(depth):
+                gx = 10 + level * self.INDENT_PX + 5
+                canvas.create_line(gx, y, gx, y + self.ROW, fill="#313a4e")
             if is_dir:
                 self._chevron(x + 5, mid, path in self._expanded)
                 self._folder_icon(x + 16, mid, path in self._expanded)

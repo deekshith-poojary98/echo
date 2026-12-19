@@ -33,7 +33,7 @@ The first argument must be the word `ide`. Running `elang ide.echo` executes a f
 - **Toolbar:** the Echo logo and version badge, then **▶ Run** (it turns into a red **■ Stop** while a program runs), **New**, **Open**, **Folder**, and **Save** on the left; hover a button to see its shortcut. A tab above the editor shows the open file name (with a `•` dot when there are unsaved edits).
 - **Explorer (left sidebar):**
   - **Open Folder…** (`Cmd+Shift+O`, or the **Folder** button) shows a folder tree. Opening a file with **Open** or `elang ide file.echo` also shows that file's folder.
-  - Click a file to open it in the editor, or a folder to expand it. Files get icons: the Echo bars mark for `.echo` files, amber bracketed pages for data files (`.json`, `.yaml`, `.toml`, `.csv`), plain pages for the rest, and open/closed folders. Dotfiles and `__pycache__` / `node_modules` are hidden.
+  - Click a file to open it in the editor, or a folder to expand it. Nested items are indented one level per folder, with faint guide lines down each open folder. Files get icons: the Echo bars mark for `.echo` files, amber bracketed pages for data files (`.json`, `.yaml`, `.toml`, `.csv`), plain pages for the rest, and open/closed folders. Dotfiles and `__pycache__` / `node_modules` are hidden.
   - **+** creates a new file in the selected folder (a name without an extension gets `.echo`); **↻** rescans the folder.
   - The file you are editing stays highlighted. If it has unsaved changes, opening another file asks before discarding them.
   - Arrow keys move through the tree (**→** expands, **←** collapses, **Enter** opens). Toggle the sidebar with **View → Toggle Explorer** (`Cmd+B`) and drag its edge to resize it.
