@@ -196,7 +196,7 @@ Also documents: `base64Decode`.
 
 **Notes:** Encode / decode a UTF-8 string as standard Base64 (stdlib `base64`). Method form works on strings. Also importable from `"std/base64"` (**2.0.4**; prelude names remain).
 
-Bad types or invalid Base64 text → **E2854**.
+Bad types or invalid Base64 text → **E2854**. `base64Decode` returns a `str`, so the decoded bytes must be valid UTF-8; binary payloads abort with **E2854** (`base64Decode() result is not valid UTF-8 text (byte 0xFF at offset 0)`).
 
 **Example:**
 

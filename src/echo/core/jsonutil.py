@@ -127,8 +127,10 @@ def echo_to_json(
             return {str(key): echo_to_json(item, location, tracking, depth + 1) for key, item in value.items()}
         finally:
             tracking.remove(ident)
+    from echo.runtime.values import describe_type
+
     raise EchoTypeError(
-        f"Cannot write {type(value).__name__} as JSON",
+        f"Cannot write {describe_type(value)} as JSON",
         location,
         code="E2806",
     )

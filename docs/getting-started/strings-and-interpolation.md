@@ -66,7 +66,10 @@ Supported escapes:
 \n
 \t
 \r
+\$
 ```
+
+Any other backslash sequence (for example `\u00e9` or `\x41`) is a lex error (**E0002**). `\$` produces a literal `$`, so `"\${x}"` prints `${x}`.
 
 ### Interpolation
 Interpolation uses Echo-style output rules, so booleans print as `true` and `false`, and `null` prints as `null`.

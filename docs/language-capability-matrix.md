@@ -325,7 +325,7 @@ Operators: `&&`, `||`, `!`. They short-circuit. Falsy values: `false`,
 
 Quotes: `"..."`, `'...'`, and triple-quoted `"""` / `'''` (may span lines).
 Interpolation `${expression}` works in all of them. Escapes: `\\`, `\"`,
-`\'`, `\n`, `\t`, `\r`. Number literals also accept `.5` and scientific form
+`\'`, `\n`, `\t`, `\r`, `\$`; any other escape is a lex error. Number literals also accept `.5` and scientific form
 as of 0.5.0.
 
 **Limitations.** No raw-string spelling beyond triples. Interpolation

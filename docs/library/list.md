@@ -702,9 +702,9 @@ say(partition(items: nums, f: even));
 
 **Returns:** Returns a **new** `list` of `int` with the same values as `for i in start...end` (exclusive end, step `1`). Empty when that loop would not iterate (`rangeList(0, 0)` is `[]`). Same value as the range expression `start...end`. Method form is not required.
 
-**Aborts:** See Notes for abort conditions (including host denial).
+**Aborts:** More than 10,000,000 elements (**E2843**), plus host denial.
 
-**Notes:** Standalone keyword form:
+**Notes:** The list is built eagerly, so the length is capped at 10,000,000 elements. Use `for i in start...end` to walk a larger range without building a list. Standalone keyword form:
 
 **Example:**
 
@@ -729,9 +729,9 @@ say(rangeList(start: 0, end: 5));
 
 **Returns:** See Notes.
 
-**Aborts:** See Notes for abort conditions (including host denial).
+**Aborts:** More than 10,000,000 elements (**E2843**), plus host denial.
 
-**Notes:** Same as `rangeList`, but matches `for i in start..end` (inclusive end). `rangeListInclusive(0, 0)` is `[0]`. Empty when `start > end` with step `1`.
+**Notes:** The list is built eagerly, so the length is capped at 10,000,000 elements. Use `for i in start...end` to walk a larger range without building a list. Same as `rangeList`, but matches `for i in start..end` (inclusive end). `rangeListInclusive(0, 0)` is `[0]`. Empty when `start > end` with step `1`.
 
 Standalone keyword form:
 

@@ -998,6 +998,15 @@ class Parser:
                 parts.append(StringLiteralExpression(text.location, text.lexeme))
         return StringInterpolation(parts[0].location, parts)
 
+    def _comma_or_close(self, closing: TokenType, text: str) -> None:
+        """Separator rule for delimited lists: a comma, unless the closing delimiter follows."""
+        if self._match(TokenType.COMMA):
+            return
+        if self._check(closing) or self._check(TokenType.EOF):
+            return
+        token = self._peek()
+        raise ParseError(f"Expected ',' or '{text}', got '{token.lexeme}'", token.location)
+
     def _parse_list(self) -> ListLiteral:
         token = self._expect(TokenType.LEFT_BRACKET, "[")
         elements: list[Expression] = []
@@ -1005,7 +1014,7 @@ class Parser:
             if self._check(TokenType.SEMICOLON):
                 raise ParseError("Found ';' inside a list — you may be missing a closing ']'.", self._peek().location)
             elements.append(self._parse_nested_expression())
-            self._match(TokenType.COMMA)
+            self._comma_or_close(TokenType.RIGHT_BRACKET, "]")
         self._expect(TokenType.RIGHT_BRACKET, "]")
         return ListLiteral(token.location, elements)
 
@@ -1025,7 +1034,7 @@ class Parser:
             self._expect(TokenType.COLON, ":")
             value = self._parse_nested_expression()
             pairs.append(HashPair(key, value, key_tok.location))
-            self._match(TokenType.COMMA)
+            self._comma_or_close(TokenType.RIGHT_BRACE, "}")
         self._expect(TokenType.RIGHT_BRACE, "}")
         return HashLiteral(token.location, pairs)
 
@@ -1049,7 +1058,7 @@ class Parser:
             self._expect(TokenType.COLON, ":")
             value = self._parse_nested_expression()
             fields.append((field_token.lexeme, value))
-            self._match(TokenType.COMMA)
+            self._comma_or_close(TokenType.RIGHT_BRACE, "}")
         self._expect(TokenType.RIGHT_BRACE, "}")
         return ClassConstruction(location, class_name, fields)
 
@@ -1086,7 +1095,7 @@ class Parser:
                     raise ParseError(f"Positional arguments cannot appear after keyword arguments in a {context}.", token.location)
                 value = self._parse_nested_expression()
                 args.append(Argument(value, token.location))
-            self._match(TokenType.COMMA)
+            self._comma_or_close(TokenType.RIGHT_PAREN, ")")
         self._expect(TokenType.RIGHT_PAREN, ")")
         return args
 
@@ -1140,7 +1149,7 @@ class Parser:
             if self._match(TokenType.DOT_DOT_DOT):
                 variadic = True
             param_types.append(param_type)
-            self._match(TokenType.COMMA)
+            self._comma_or_close(TokenType.RIGHT_PAREN, ")")
         self._expect(TokenType.RIGHT_PAREN, ")")
         if not self._match(TokenType.ARROW):
             raise ParseError(
@@ -1206,7 +1215,7 @@ class Parser:
                         is_const,
                     )
                 )
-                self._match(TokenType.COMMA)
+                self._comma_or_close(TokenType.RIGHT_PAREN, ")")
                 continue
             param_token = self._expect_name_token("parameter name")
             if receiver_class is not None and not parameters and param_token.lexeme == "this":
@@ -1232,7 +1241,7 @@ class Parser:
                         param_token.location,
                     )
                 )
-                self._match(TokenType.COMMA)
+                self._comma_or_close(TokenType.RIGHT_PAREN, ")")
                 continue
             if receiver_class is not None and not parameters and not allow_omit_this:
                 raise ParseError(
@@ -1262,7 +1271,7 @@ class Parser:
                     is_const,
                 )
             )
-            self._match(TokenType.COMMA)
+            self._comma_or_close(TokenType.RIGHT_PAREN, ")")
         if (
             receiver_class is not None
             and not allow_omit_this
@@ -1344,7 +1353,7 @@ class Parser:
                 raise ParseError("Found ';' inside a list pattern — you may be missing a closing ']'.", self._peek().location)
             element = self._parse_pattern_element(require_types)
             elements.append(element)
-            self._match(TokenType.COMMA)
+            self._comma_or_close(TokenType.RIGHT_BRACKET, "]")
         self._expect(TokenType.RIGHT_BRACKET, "]")
         for index, element in enumerate(elements):
             if isinstance(element, NamePattern) and element.rest and index != len(elements) - 1:
@@ -1363,7 +1372,7 @@ class Parser:
                 raise ParseError("Found ';' inside a hash pattern — you may be missing a closing '}'.", self._peek().location)
             field = self._parse_hash_field_pattern(require_types)
             fields.append(field)
-            self._match(TokenType.COMMA)
+            self._comma_or_close(TokenType.RIGHT_BRACE, "}")
         self._expect(TokenType.RIGHT_BRACE, "}")
         for index, field in enumerate(fields):
             if field.rest and index != len(fields) - 1:
@@ -1492,7 +1501,7 @@ class Parser:
             field_token = self._expect_name_token("object type field name")
             self._expect(TokenType.COLON, ":")
             fields[field_token.lexeme] = self._parse_type()
-            self._match(TokenType.COMMA)
+            self._comma_or_close(TokenType.RIGHT_BRACE, "}")
         self._expect(TokenType.RIGHT_BRACE, "}")
         return ObjectType(token.location, fields, exact)
 

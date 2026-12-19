@@ -15,6 +15,11 @@ from echo.frontend.ast.nodes import (
 from echo.runtime.instances import ClassInstance
 
 
+def describe_type(value: object) -> str:
+    """Echo type name for diagnostics: like `type()`, but null reads as `null`."""
+    return "null" if value is None else echo_type_name(value)
+
+
 def echo_type_name(value: object) -> str:
     if value is None:
         return "dynamic"

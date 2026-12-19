@@ -38,4 +38,4 @@ def test_base64_decode_invalid():
     assert result.exit_code == 1
     assert_no_python_leak(result)
     assert "E2854" in result.output
-    assert "cannot decode base64" in result.output
+    assert "base64Decode() input is not valid base64" in result.output

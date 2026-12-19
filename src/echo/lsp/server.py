@@ -11,6 +11,7 @@ from echo.lsp.diagnostics import collect_diagnostics
 from echo.lsp.definition import definition_at
 from echo.lsp.hover import hover_at
 from echo.lsp.signature_help import signature_help_at
+from echo.lsp.protocol import line_text, range_to_utf16, uri_to_path, utf16_to_codepoint
 from echo.runtime.host import Host
 
 
@@ -184,6 +185,9 @@ class LspServer:
 
     def _publish(self, uri: str, text: str) -> None:
         diagnostics = collect_diagnostics(uri, text, host=self.host)
+        # The analysis code counts code points; LSP clients count UTF-16 code units.
+        for diagnostic in diagnostics:
+            diagnostic["range"] = range_to_utf16(diagnostic["range"], text)
         self._notify(
             "textDocument/publishDiagnostics",
             {"uri": uri, "diagnostics": diagnostics},
@@ -225,6 +229,7 @@ class LspServer:
         uri = _document_uri(params)
         line, character = _position(params)
         text = self.documents.get(uri, "")
+        character = utf16_to_codepoint(line_text(text, line), character)
         result = hover_at(
             uri,
             text,
@@ -237,18 +242,35 @@ class LspServer:
         uri = _document_uri(params)
         line, character = _position(params)
         text = self.documents.get(uri, "")
+        character = utf16_to_codepoint(line_text(text, line), character)
         result = definition_at(
             uri,
             text,
             line,
             character,
         )
+        for location in result:
+            location["range"] = range_to_utf16(location["range"], self._text_of(location["uri"], uri, text))
         self._reply(request_id, result)
+
+    def _text_of(self, target_uri: str, current_uri: str, current_text: str) -> str:
+        """Source text of `target_uri`, used to convert its columns to UTF-16."""
+        if target_uri == current_uri:
+            return current_text
+        if target_uri in self.documents:
+            return self.documents[target_uri]
+        path = uri_to_path(target_uri)
+        try:
+            with open(path, encoding="utf-8") as handle:
+                return handle.read()
+        except (OSError, TypeError, ValueError):
+            return ""
 
     def _completion(self, request_id: object, params: dict) -> None:
         uri = _document_uri(params)
         line, character = _position(params)
         text = self.documents.get(uri, "")
+        character = utf16_to_codepoint(line_text(text, line), character)
         result = completions_at(
             uri,
             text,
@@ -262,6 +284,7 @@ class LspServer:
         uri = _document_uri(params)
         line, character = _position(params)
         text = self.documents.get(uri, "")
+        character = utf16_to_codepoint(line_text(text, line), character)
         result = signature_help_at(
             uri,
             text,

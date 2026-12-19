@@ -34,6 +34,21 @@ def base64_encode(text: object, location: SourceLocation | None = None) -> str:
 def base64_decode(text: object, location: SourceLocation | None = None) -> str:
     encoded = _require_string(text, "base64Decode", "text", location)
     try:
-        return base64.b64decode(encoded, validate=True).decode("utf-8")
-    except (binascii.Error, UnicodeDecodeError) as exc:
-        raise EchoRuntimeError(f"cannot decode base64: {exc}", location, code="E2854") from exc
+        raw = base64.b64decode(encoded, validate=True)
+    except binascii.Error as exc:
+        reason = "has incorrect padding" if "padding" in str(exc).lower() else "is not valid base64"
+        raise EchoRuntimeError(
+            f"base64Decode() input {reason}",
+            location,
+            help_text="Use only the characters A-Z a-z 0-9 + / and trailing = padding.",
+            code="E2854",
+        ) from exc
+    try:
+        return raw.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise EchoRuntimeError(
+            f"base64Decode() result is not valid UTF-8 text (byte 0x{raw[exc.start]:02X} at offset {exc.start})",
+            location,
+            help_text="base64Decode() returns a str, so the decoded bytes must be UTF-8.",
+            code="E2854",
+        ) from exc

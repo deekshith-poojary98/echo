@@ -220,10 +220,45 @@ fn render_float(x: f64) -> String {
     if x.is_infinite() {
         return if x > 0.0 { "inf".into() } else { "-inf".into() };
     }
-    if x.fract() == 0.0 {
-        format!("{x:.1}")
+    if x == 0.0 {
+        return if x.is_sign_negative() {
+            "-0.0".into()
+        } else {
+            "0.0".into()
+        };
+    }
+    // Shortest round-trip digits, laid out like Python's repr: exponent form when the
+    // decimal exponent is below -4 or at least 16.
+    let sci = format!("{x:e}");
+    let (mantissa, exponent) = sci.split_once('e').unwrap_or((&sci, "0"));
+    let exp10: i32 = exponent.parse().unwrap_or(0);
+    let (sign, mantissa) = match mantissa.strip_prefix('-') {
+        Some(rest) => ("-", rest),
+        None => ("", mantissa),
+    };
+    let digits: String = mantissa.chars().filter(|c| *c != '.').collect();
+    if !(-4..16).contains(&exp10) {
+        let mut out = String::from(sign);
+        out.push_str(&digits[..1]);
+        if digits.len() > 1 {
+            out.push('.');
+            out.push_str(&digits[1..]);
+        }
+        out.push_str(&format!(
+            "e{}{:02}",
+            if exp10 < 0 { '-' } else { '+' },
+            exp10.abs()
+        ));
+        return out;
+    }
+    if exp10 < 0 {
+        return format!("{sign}0.{}{digits}", "0".repeat((-exp10 - 1) as usize));
+    }
+    let point = exp10 as usize + 1;
+    if digits.len() <= point {
+        format!("{sign}{digits}{}.0", "0".repeat(point - digits.len()))
     } else {
-        x.to_string()
+        format!("{sign}{}.{}", &digits[..point], &digits[point..])
     }
 }
 
@@ -862,5 +897,28 @@ mod tests {
         assert!(matches!(r, Value::Float(x) if x == 1.0));
         let r = modulo(Value::Int(-7), Value::Int(3), &mut heap).unwrap();
         assert!(matches!(r, Value::Int(-1)));
+    }
+
+    #[test]
+    fn floats_render_like_python_repr() {
+        let cases: [(f64, &str); 14] = [
+            (1.5e20, "1.5e+20"),
+            (1e-7, "1e-07"),
+            (1e17, "1e+17"),
+            (1e21, "1e+21"),
+            (1e16, "1e+16"),
+            (1e15, "1000000000000000.0"),
+            (0.0001, "0.0001"),
+            (0.00001, "1e-05"),
+            (2.0, "2.0"),
+            (-2.5, "-2.5"),
+            (0.30000000000000004, "0.30000000000000004"),
+            (-1.5e-10, "-1.5e-10"),
+            (123456789.125, "123456789.125"),
+            (-0.0, "-0.0"),
+        ];
+        for (value, expected) in cases {
+            assert_eq!(render_float(value), expected, "{value:e}");
+        }
     }
 }
