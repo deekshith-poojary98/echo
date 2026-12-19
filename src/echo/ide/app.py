@@ -1090,6 +1090,25 @@ class EchoIdeApp:
         self.input_entry.bind("<Return>", self._submit_input)
         self.input_entry.bind("<Control-d>", self._submit_eof)
 
+        # Gray placeholder: a label laid over the empty entry (Tk entries have none).
+        # It starts a few pixels in so the text cursor stays visible before it.
+        self._input_value = tk.StringVar(master=self.root)
+        self.input_entry.configure(textvariable=self._input_value)
+        self._input_placeholder = tk.Label(
+            self.input_entry,
+            text="Type a line for the program and press Enter…",
+            bg=Palette.surface_hi,
+            fg=Palette.faint,
+            font=self._mono_small,
+            bd=0,
+            padx=0,
+            pady=0,
+            cursor="xterm",
+        )
+        self._input_placeholder.bind("<Button-1>", lambda _e: self.input_entry.focus_set())
+        self._input_value.trace_add("write", lambda *_: self._sync_input_placeholder())
+        self._sync_input_placeholder()
+
         self.output = tk.Text(
             body,
             wrap=tk.WORD,
@@ -1621,6 +1640,7 @@ class EchoIdeApp:
         self._set_output_collapsed(False)  # a run's output (and input line) must be visible
         self.input_row.pack(side=tk.BOTTOM, fill=tk.X, before=self.output_body)
         self.input_entry.delete(0, tk.END)
+        self.input_entry.focus_set()  # programs usually ask for input right away
         self._tick_timer()
 
         events = self._events
@@ -1694,6 +1714,12 @@ class EchoIdeApp:
                 return
         if self._running:
             self.root.after(30, self._poll_run)
+
+    def _sync_input_placeholder(self) -> None:
+        if self._input_value.get():
+            self._input_placeholder.place_forget()
+        else:
+            self._input_placeholder.place(x=6, rely=0.5, anchor="w")
 
     def _submit_input(self, _event: tk.Event | None = None) -> str:
         proc = self._proc

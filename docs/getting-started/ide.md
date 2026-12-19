@@ -47,7 +47,7 @@ The first argument must be the word `ide`. Running `elang ide.echo` executes a f
   - Shows a status indicator (**● Ready**, **● Running… 1.2s**, **● Finished in …s**, **● Exited with code …**, or **● Stopped after …s**) and a **Clear** button.
   - `say(...)` output appears in normal text; `eprint(...)` and Echo error diagnostics appear in red.
   - Output streams in while the program runs, so prompts and progress appear immediately.
-  - While a program runs, an input line sits under the output for `ask(...)` and `readLine()`. Type a line and press **Enter** to send it (it is echoed into the output in blue); press **Ctrl+D** to signal end of input.
+  - While a program runs, an input line sits under the output for `ask(...)` and `readLine()`. The empty field shows a gray hint and takes focus when the run starts. Type a line and press **Enter** to send it (it is echoed into the output in blue); press **Ctrl+D** to signal end of input.
   - When a run fails, the offending line is highlighted in the editor with a red dot in the gutter, and the `file:line:column` location in the diagnostic is a link—click it to jump to that spot. Editing the buffer clears the highlight.
   - Drag the divider between the editor and **OUTPUT** to resize either pane. The **▾** button next to **Clear** (or `Cmd+J`, or a click on the **OUTPUT** title) folds the panel down to its header bar, leaving the status badge visible; **▴** brings it back at the same size. Starting a run, or a run that fails, reopens it automatically.
 - **Status bar:** displays the file path on the left, cursor position (`Ln …, Col …`), and the installed Echo version on the right.
