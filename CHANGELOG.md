@@ -1,5 +1,31 @@
 # Changelog
 
+## Unreleased
+
+Fixes for the blocking open QA-audit issues (#123, #125, #128–#131, #135, #138, #140).
+
+**Breaking changes**
+
+- The `echo` console script is no longer installed (#140). It shadowed `/bin/echo` for `env echo`, `xargs echo`, `run("echo", …)` and similar callers. Use `elang` or `echolang`. `--help` output now names `elang`.
+- Float `%` truncates toward zero like int `%` (`-7.0 % 2.0` is `-1.0`), on both runtimes (#130).
+
+Release note: the compiler now writes bytecode chunk **v3** (new `FREEZE` opcode). `echolang` and `echo-vm` must be released together; with an older `echo-vm`, `--runtime auto` uses the Python runtime and `--runtime native` reports **E3900**.
+
+Language and checker:
+
+- A class construction such as `P {x: 1}` is accepted inside call arguments, binary operands, list/hash elements, interpolation and `if` conditions (#123).
+- Standalone mutating builtins work: `push(xs, 1)`, `insertAt`, `pull`, `removeValue`, `order`, `merge`, `empty`, `ensure`, `take`, `take_last`, `wipe` (#125).
+- The static index check (**E2715**) no longer rejects valid programs after destructuring assignment or mutation through an alias (#135).
+
+Native VM:
+
+- Values bound with `const` stay frozen through aliases, parameters and destructuring: in-place mutation aborts with **E3203** on both runtimes (#129).
+- `+` on two lists, `i64::MIN` division and modulo, and float `%` match the Python runtime (#128, #130, #131).
+
+Language server:
+
+- A malformed message, bad position or non-string text no longer ends `elang lsp`. Bad JSON gets `-32700`, bad parameters `-32602`, handler failures `-32603`; notifications are logged to stderr (#138).
+
 ## 3.1.1 - 2026-12-19
 
 Fixes from the 3.1.0 QA audit (#96–#118). The native VM now runs the same programs as the Python runtime with the same output and diagnostics, or refuses them with **E3901** so `--runtime auto` falls back.

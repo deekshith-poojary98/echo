@@ -1,6 +1,7 @@
 use num_bigint::BigInt;
 use num_traits::{Signed, ToPrimitive, Zero};
 use std::cell::RefCell;
+use std::collections::HashSet;
 use std::fmt;
 use std::rc::Rc;
 
@@ -61,6 +62,8 @@ pub enum HeapObject {
 #[derive(Default)]
 pub struct Heap {
     objects: Vec<HeapObject>,
+    /// Lists, hashes and instances bound with `const`: in-place mutation aborts (E3203).
+    frozen: HashSet<u32>,
 }
 
 impl Heap {
@@ -141,6 +144,33 @@ impl Heap {
             HeapObject::Instance { fields, .. } => fields,
             _ => panic!("bad instance handle"),
         }
+    }
+
+    /// Mark a list, hash or instance as frozen. Other values are already immutable.
+    pub fn freeze(&mut self, value: Value) {
+        if let Value::List(id) | Value::Hash(id) | Value::Instance(id) = value {
+            self.frozen.insert(id);
+        }
+    }
+
+    /// The E3203 message when `value` is frozen, so the caller can abort the mutation.
+    pub fn frozen_error(
+        &self,
+        value: Value,
+        classes: &[crate::chunk::ClassInfo],
+    ) -> Option<String> {
+        let (id, kind) = match value {
+            Value::List(id) => (id, "list".to_string()),
+            Value::Hash(id) => (id, "hash".to_string()),
+            Value::Instance(id) => (
+                id,
+                class_label(self.instance_class_id(id), Some(classes), None),
+            ),
+            _ => return None,
+        };
+        self.frozen
+            .contains(&id)
+            .then(|| format!("[E3203] Cannot mutate frozen {kind}"))
     }
 
     /// The integer value of `Int` / `BigInt`, or None for other values.
@@ -523,11 +553,8 @@ pub fn modulo(a: Value, b: Value, heap: &mut Heap) -> Result<Value, String> {
         if y == 0.0 {
             return Err("[E2103] modulo by zero".into());
         }
-        let mut r = x % y;
-        if r != 0.0 && (r < 0.0) != (y < 0.0) {
-            r += y;
-        }
-        return Ok(Value::Float(r));
+        // Truncating remainder (C `fmod`): the result takes the dividend's sign, like int `%`.
+        return Ok(Value::Float(x % y));
     }
     Err(format!("cannot modulo {a} and {b}"))
 }
@@ -827,10 +854,12 @@ mod tests {
     }
 
     #[test]
-    fn float_modulo_follows_divisor_sign() {
+    fn float_modulo_truncates_like_int_modulo() {
         let mut heap = Heap::default();
         let r = modulo(Value::Float(-7.0), Value::Float(3.0), &mut heap).unwrap();
-        assert!(matches!(r, Value::Float(x) if x == 2.0));
+        assert!(matches!(r, Value::Float(x) if x == -1.0));
+        let r = modulo(Value::Float(7.0), Value::Float(-2.0), &mut heap).unwrap();
+        assert!(matches!(r, Value::Float(x) if x == 1.0));
         let r = modulo(Value::Int(-7), Value::Int(3), &mut heap).unwrap();
         assert!(matches!(r, Value::Int(-1)));
     }

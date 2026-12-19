@@ -10,7 +10,7 @@ from typing import Any
 
 
 MAGIC = b"ECHO"
-VERSION = 2
+VERSION = 3
 
 # Function header flags (v2). The low 16 bits hold the required-argument count.
 FN_EXTENDED = 1 << 31
@@ -99,6 +99,7 @@ class Op(IntEnum):
     CHECK_LEN = 0x84  # u16 count + u8 at_least — list destructuring length check (peek)
     GET_KEY = 0x85  # u32 key const — hash/instance destructuring read (replaces top)
     CHECK_LOCAL = 0x86  # u16 slot + CHECK_TYPE operands — type check of a local
+    FREEZE = 0x87  # freeze the list/hash/instance on top of the stack (const bindings; peek)
     ABORT = 0x7F
 
 

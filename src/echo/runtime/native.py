@@ -9,6 +9,7 @@ from echo.errors import (
     EchoNameError,
     EchoRuntimeError,
     EchoTypeError,
+    MutationError,
     SourceLocation,
 )
 from echo.frontend.ast.nodes import Program
@@ -42,7 +43,7 @@ def native_available() -> bool:
 
 
 # Bytecode chunk version emitted by the compiler (see bytecode.VERSION).
-_REQUIRED_CHUNK_VERSION = 2
+_REQUIRED_CHUNK_VERSION = 3
 
 
 def _load_echo_vm():
@@ -194,6 +195,13 @@ _ERROR_CLASSES: dict[str, type[EchoRuntimeError]] = {
     ),
     **dict.fromkeys(("E2202", "E2205", "E2707"), ArgumentError),
     "E2002": EchoNameError,
+    "E3203": MutationError,
+}
+
+
+# Hints the Python runtime attaches to errors that the VM raises on its own.
+_HELP_TEXT = {
+    "E3203": "This value was bound with const. Reading is allowed; in-place mutation is not.",
 }
 
 
@@ -243,6 +251,9 @@ def _native_runtime_error(
         column = _native_column(source, line, code)
     location = SourceLocation(line or 1, column, filename) if line or filename else None
     error_class = _ERROR_CLASSES.get(code, EchoRuntimeError)
+    help_text = _HELP_TEXT.get(code or "")
+    if help_text is not None:
+        return error_class(message, location, help_text=help_text, code=code)
     return error_class(message, location, code=code)
 
 

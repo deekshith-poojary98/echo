@@ -28,7 +28,7 @@ Type-position `|` joins union members (`int | str`). It is not the boolean `||` 
 
 - `"a" + "b"` and `[1] + [2]` concatenate. Mixed `str + int` is a type error.
 - If both operands of `/` are `int`, the result is `int` truncated toward zero.
-- `int % int` follows truncation-toward-zero.
+- `%` follows truncation-toward-zero for ints and floats alike: the result takes the sign of the left operand (`-7 % 2` is `-1`, `-7.0 % 2.0` is `-1.0`, `7.5 % 2` is `1.5`). If either operand is a `float`, the result is a `float`.
 - Division or modulo by zero **aborts**.
 
 **Example:**

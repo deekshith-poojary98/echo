@@ -23,7 +23,7 @@ const FN_VARIADIC: u32 = 1 << 16;
 const FN_HAS_ARGC: u32 = 1 << 17;
 
 /// Chunk format versions this VM decodes.
-pub const SUPPORTED_VERSIONS: [u16; 2] = [1, 2];
+pub const SUPPORTED_VERSIONS: [u16; 3] = [1, 2, 3];
 
 #[derive(Debug, Clone)]
 pub struct ClassInfo {

@@ -352,7 +352,7 @@ class Parser:
         self._expect(TokenType.COLON, ":")
         var_type = self._parse_type()
         self._expect(TokenType.IN, "in")
-        range_expr = self.parse_expression()
+        range_expr = self._parse_expression_before_block()
         if not isinstance(range_expr, RangeExpression):
             raise ParseError("Expected '..' or '...' in for-range", range_expr.location)
         self._expect(TokenType.LEFT_BRACE, "{")
@@ -793,10 +793,19 @@ class Parser:
         return self.parse_logical_or()
 
     def _parse_rhs(self, parser) -> Expression:
+        # The right-hand side keeps the caller's setting: construction is only off
+        # directly before a block (`if x == y {`), see _parse_expression_before_block.
+        return parser()
+
+    def _parse_nested_expression(self) -> Expression:
+        """Parse an expression inside (...), [...], {...}, call arguments or ${...}.
+
+        A `{` cannot start a block there, so `Name { ... }` is class construction again.
+        """
         previous = self._allow_class_construction
-        self._allow_class_construction = False
+        self._allow_class_construction = True
         try:
-            return parser()
+            return self.parse_expression()
         finally:
             self._allow_class_construction = previous
 
@@ -888,12 +897,12 @@ class Parser:
                 if self._match(TokenType.COLON):
                     is_slice = True
                 else:
-                    start = self.parse_expression()
+                    start = self._parse_nested_expression()
                     if self._match(TokenType.COLON):
                         is_slice = True
                 if is_slice:
                     if not self._check(TokenType.RIGHT_BRACKET):
-                        end = self.parse_expression()
+                        end = self._parse_nested_expression()
                     self._expect(TokenType.RIGHT_BRACKET, "]")
                     expr = SliceExpression(expr.location, expr, start, end)
                 else:
@@ -938,7 +947,7 @@ class Parser:
             return VariableExpression(token.location, token.lexeme)
         if token.type == TokenType.LEFT_PAREN:
             self._advance()
-            expr = self.parse_expression()
+            expr = self._parse_nested_expression()
             self._expect(TokenType.RIGHT_PAREN, ")")
             return expr
         if token.type == TokenType.IF:
@@ -953,7 +962,7 @@ class Parser:
         token = self._expect(TokenType.IF, "if")
         condition = self._parse_expression_before_block()
         self._expect(TokenType.LEFT_BRACE, "{")
-        then_branch = self.parse_expression()
+        then_branch = self._parse_nested_expression()
         self._expect(TokenType.RIGHT_BRACE, "}")
         if not self._match(TokenType.ELSE):
             raise ParseError(
@@ -965,7 +974,7 @@ class Parser:
             else_branch: Expression = self._parse_if_expression()
         else:
             self._expect(TokenType.LEFT_BRACE, "{")
-            else_branch = self.parse_expression()
+            else_branch = self._parse_nested_expression()
             self._expect(TokenType.RIGHT_BRACE, "}")
         return IfExpression(token.location, condition, then_branch, else_branch)
 
@@ -982,7 +991,7 @@ class Parser:
             raise ParseError("Expected string", token.location)
 
         while self._match(TokenType.INTERPOLATION_START):
-            parts.append(self.parse_expression())
+            parts.append(self._parse_nested_expression())
             self._expect(TokenType.INTERPOLATION_END, "}")
             if self._check(TokenType.STRING):
                 text = self._advance()
@@ -995,7 +1004,7 @@ class Parser:
         while not self._check(TokenType.RIGHT_BRACKET) and not self._check(TokenType.EOF):
             if self._check(TokenType.SEMICOLON):
                 raise ParseError("Found ';' inside a list — you may be missing a closing ']'.", self._peek().location)
-            elements.append(self.parse_expression())
+            elements.append(self._parse_nested_expression())
             self._match(TokenType.COMMA)
         self._expect(TokenType.RIGHT_BRACKET, "]")
         return ListLiteral(token.location, elements)
@@ -1014,7 +1023,7 @@ class Parser:
             else:
                 raise ParseError(f"Hash keys must be strings or identifiers, but got '{key_tok.lexeme}'.", key_tok.location)
             self._expect(TokenType.COLON, ":")
-            value = self.parse_expression()
+            value = self._parse_nested_expression()
             pairs.append(HashPair(key, value, key_tok.location))
             self._match(TokenType.COMMA)
         self._expect(TokenType.RIGHT_BRACE, "}")
@@ -1038,7 +1047,7 @@ class Parser:
                 )
             seen.add(field_token.lexeme)
             self._expect(TokenType.COLON, ":")
-            value = self.parse_expression()
+            value = self._parse_nested_expression()
             fields.append((field_token.lexeme, value))
             self._match(TokenType.COMMA)
         self._expect(TokenType.RIGHT_BRACE, "}")
@@ -1070,12 +1079,12 @@ class Parser:
                 seen_keyword = True
                 name = self._advance().lexeme
                 self._advance()
-                value = self.parse_expression()
+                value = self._parse_nested_expression()
                 args.append(Argument(value, token.location, name))
             else:
                 if seen_keyword:
                     raise ParseError(f"Positional arguments cannot appear after keyword arguments in a {context}.", token.location)
-                value = self.parse_expression()
+                value = self._parse_nested_expression()
                 args.append(Argument(value, token.location))
             self._match(TokenType.COMMA)
         self._expect(TokenType.RIGHT_PAREN, ")")

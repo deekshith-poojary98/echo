@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import math
+
 from echo.errors import EchoRuntimeError, EchoTypeError, SourceLocation
 from echo.frontend.tokens import TokenType
 from echo.runtime.instances import ClassInstance
@@ -43,7 +45,11 @@ def binary_op(op: TokenType, left: object, right: object, location: SourceLocati
                 if (left < 0) != (right < 0):
                     quotient = -quotient
                 return int(left) - (quotient * int(right))
-            return left % right  # type: ignore[operator]
+            # Float `%` truncates toward zero like int `%`: the result takes the dividend's sign.
+            try:
+                return math.fmod(left, right)  # type: ignore[arg-type]
+            except ValueError:  # fmod(inf, y) is undefined
+                return math.nan
         if op == TokenType.EQUAL_EQUAL:
             return echo_equal(left, right)
         if op == TokenType.BANG_EQUAL:

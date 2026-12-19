@@ -200,6 +200,13 @@ fn call_host(
     let Some(host) = ctx.host.as_ref() else {
         return Err(fail(format!("unknown host builtin '{name}'")));
     };
+    if MUTATING_HOST.contains(&name) {
+        if let Some(first) = args.first() {
+            if let Some(message) = ctx.vm.borrow().heap.frozen_error(*first, &[]) {
+                return Err(fail(message));
+            }
+        }
+    }
     let py_args = PyList::empty(py);
     {
         let vm = ctx.vm.borrow();

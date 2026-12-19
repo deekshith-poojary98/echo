@@ -50,6 +50,7 @@ const OP_CHECK_TYPE: u8 = 0x83;
 const OP_CHECK_LEN: u8 = 0x84;
 const OP_GET_KEY: u8 = 0x85;
 const OP_CHECK_LOCAL: u8 = 0x86;
+const OP_FREEZE: u8 = 0x87;
 const OP_ABORT: u8 = 0x7F;
 
 const TYPE_INT: u8 = 1;
@@ -771,6 +772,9 @@ impl Vm {
                     sp -= 1;
                     let idx = stack[sp];
                     let obj = stack[sp - 1];
+                    if let Some(message) = heap.frozen_error(obj, classes) {
+                        return Err(err(&message, op_ip));
+                    }
                     index_set(obj, idx, val, heap, classes).map_err(|m| err(&m, op_ip))?;
                 }
                 OP_LEN => {
@@ -899,6 +903,9 @@ impl Vm {
                         );
                         return Err(err(&message, op_ip));
                     };
+                    if let Some(message) = heap.frozen_error(obj, classes) {
+                        return Err(err(&message, op_ip));
+                    }
                     let field_idx = field_index(heap, classes, id, heap.str(name_id))
                         .map_err(|m| err(&m, op_ip))?;
                     let mut fields = heap.instance_fields(id).borrow_mut();
@@ -906,6 +913,9 @@ impl Vm {
                         fields.resize(field_idx + 1, Value::Null);
                     }
                     fields[field_idx] = val;
+                }
+                OP_FREEZE => {
+                    heap.freeze(stack[sp - 1]);
                 }
                 OP_CHECK_TYPE | OP_CHECK_LOCAL => {
                     let value = if op == OP_CHECK_LOCAL {
@@ -1023,6 +1033,14 @@ impl Vm {
     ) -> Result<Value, String> {
         let first = args.first().copied().unwrap_or(Value::Null);
         let nth = |i: usize| args.get(i).copied().unwrap_or(Value::Null);
+        if matches!(
+            b,
+            Builtin::Push | Builtin::Empty | Builtin::Reverse | Builtin::Ensure
+        ) {
+            if let Some(message) = heap.frozen_error(first, &prog.classes) {
+                return Err(message);
+            }
+        }
         match b {
             Builtin::Say => {
                 self.say_values(args, heap, prog);
