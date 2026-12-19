@@ -518,24 +518,32 @@ def test_native_runtime_error_maps_missing_hash_key():
     from echo.runtime.native import _native_runtime_error
 
     error = _native_runtime_error(
-        "Key 'b' not found in hash (line 2)",
+        "Key 'b' not found in hash",
         "<t>",
         'h = { "a": 1 };\nsay(h["b"]);\n',
+        2,
+        5,
+        "E2711",
     )
     assert error.code == "E2711"
     assert error.message == "Key 'b' not found in hash"
+    assert (error.location.line, error.location.column) == (2, 5)
 
 
-def test_native_runtime_error_maps_for_by_zero():
+def test_native_runtime_error_maps_codes_to_error_classes():
+    from echo.errors import ArgumentError, EchoIndexError, EchoNameError, EchoTypeError
     from echo.runtime.native import _native_runtime_error
 
-    error = _native_runtime_error(
-        "for-loop step 'by 0' is not allowed (line 1)",
-        "<t>",
-        "for i: int in 0..3 by 0 { say(i); }\n",
-    )
-    assert error.code == "E2702"
-    assert "by 0" in error.message
+    cases = {
+        "E2715": EchoIndexError,
+        "E2706": EchoTypeError,
+        "E2202": ArgumentError,
+        "E2002": EchoNameError,
+    }
+    for code, error_class in cases.items():
+        assert type(_native_runtime_error("boom", "<t>", "", 1, 1, code)) is error_class
+    plain = _native_runtime_error("for-loop step 'by 0' is not allowed", "<t>", "", 1, 1, "E2702")
+    assert type(plain).__name__ == "EchoRuntimeError"
 
 
 @require_vm

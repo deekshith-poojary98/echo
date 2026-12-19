@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import struct
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from echo.modules.graph import ModuleGraph
 from echo.modules.loader import ModuleLoader
 from echo.runtime.bytecode import (
+    NO_CONST,
     Chunk,
     FunctionInfo,
     Op,
@@ -50,6 +51,7 @@ def _relocate_code(
             Op.LOAD_BUILTIN,
             Op.GET_FIELD,
             Op.SET_FIELD,
+            Op.GET_KEY,
         }:
             pos = i
             (idx,) = struct.unpack_from("<I", code, pos)
@@ -70,6 +72,19 @@ def _relocate_code(
             if pos not in absolute_set:
                 struct.pack_into("<I", code, pos, idx + func_base)
             i += 4
+            continue
+        if op in {Op.CHECK_TYPE, Op.CHECK_LOCAL}:
+            if op == Op.CHECK_LOCAL:
+                i += 2  # slot u16
+            i += 1  # mask u8
+            for _ in range(2):
+                (idx,) = struct.unpack_from("<I", code, i)
+                if idx != NO_CONST:
+                    struct.pack_into("<I", code, i, idx + const_base)
+                i += 4
+            continue
+        if op == Op.CHECK_LEN:
+            i += 3
             continue
         if op in {Op.LOAD_LOCAL, Op.STORE_LOCAL}:
             i += 2
@@ -106,20 +121,16 @@ def _append_module_chunk(
         absolute_operands=set(source.absolute_call_operands),
     )
     target.code.extend(relocated)
-    target.lines.extend(source.lines[: len(relocated)])
-    while len(target.lines) < len(target.code):
-        target.lines.append(target.lines[-1] if target.lines else 1)
+    for table, source_table, fill in (
+        (target.lines, source.lines, 1),
+        (target.columns, source.columns, 0),
+    ):
+        table.extend(source_table[: len(relocated)])
+        while len(table) < len(target.code):
+            table.append(table[-1] if table else fill)
 
     for func in source.functions:
-        target.functions.append(
-            FunctionInfo(
-                name=func.name,
-                arity=func.arity,
-                local_count=func.local_count,
-                code_offset=func.code_offset + code_offset,
-                code_len=func.code_len,
-            )
-        )
+        target.functions.append(replace(func, code_offset=func.code_offset + code_offset))
     target.classes.extend(source.classes)
 
 
@@ -151,7 +162,8 @@ def link_entry(loader: ModuleLoader, entry_path: str | Path, *, host: Host | Non
             raise RuntimeError(f"missing module record for {path}")
         key = module_key_for(path)
         is_std = loader._is_std_module(path)
-        require_std = True if is_std else effective_host.require_std
+        # std modules re-export host builtins (`export yamlParse: dynamic = yamlParse`).
+        require_std = False if is_std else effective_host.require_std
 
         import_bindings = [
             (local, module_key_for(dep_path), local)

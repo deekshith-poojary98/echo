@@ -1,88 +1,176 @@
-use crate::value::{Heap, Value};
-use crate::vm::Vm;
+use crate::chunk::{builtin_from_name, builtin_name, SUPPORTED_VERSIONS};
+use crate::value::Value;
+use crate::vm::{Exit, Vm, VmError};
+use num_bigint::BigInt;
 use pyo3::exceptions::{PyRuntimeError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
-use pyo3::types::{PyBool, PyBytes, PyDict, PyFloat, PyList, PyString, PyTuple};
-use pyo3::IntoPyObject;
+use pyo3::types::{PyBool, PyBytes, PyDict, PyFloat, PyInt, PyList, PyString, PyTuple};
 use std::cell::RefCell;
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 
-#[pyfunction]
-#[pyo3(signature = (chunk, *, quiet=false, host_call=None, on_say=None))]
-fn execute(
-    py: Python<'_>,
-    chunk: &Bound<'_, PyBytes>,
-    quiet: bool,
-    host_call: Option<Bound<'_, PyAny>>,
-    on_say: Option<Bound<'_, PyAny>>,
-) -> PyResult<(i32, String)> {
-    let mut vm = Vm::new();
-    vm.quiet = quiet;
-    if let Some(callback) = on_say {
-        let callback = callback.unbind();
-        vm.say_hook = Some(Box::new(move |line: &str| {
-            Python::with_gil(|py| {
-                let _ = callback.bind(py).call1((line,));
-            });
-        }));
+/// One VM run shared with the Python objects (callbacks, instances) it hands out.
+struct Ctx {
+    vm: RefCell<Vm>,
+    host: Option<Py<PyAny>>,
+    /// First error raised inside a nested `NativeFunction` call. The host
+    /// builtin that called it fails too; the outer driver reports this one.
+    pending: RefCell<Option<VmError>>,
+    echo_builtin: Option<Py<PyAny>>,
+}
+
+/// An Echo function value passed to a host builtin (map, filter, order, ...).
+#[pyclass(unsendable, module = "echo_vm")]
+pub struct NativeFunction {
+    ctx: Weak<Ctx>,
+    #[pyo3(get)]
+    index: u32,
+    #[pyo3(get)]
+    name: String,
+    #[pyo3(get)]
+    arity: u16,
+    #[pyo3(get)]
+    required: u16,
+    #[pyo3(get)]
+    variadic: bool,
+}
+
+#[pymethods]
+impl NativeFunction {
+    #[pyo3(signature = (*args))]
+    fn __call__(&self, py: Python<'_>, args: &Bound<'_, PyTuple>) -> PyResult<Py<PyAny>> {
+        let ctx = self
+            .ctx
+            .upgrade()
+            .ok_or_else(|| PyRuntimeError::new_err("native VM is no longer running"))?;
+        let (base, mark) = {
+            let mut vm = ctx
+                .vm
+                .try_borrow_mut()
+                .map_err(|_| PyRuntimeError::new_err("native VM is busy"))?;
+            let mut values = Vec::with_capacity(args.len());
+            for item in args.iter() {
+                values.push(py_to_value(&item, &ctx, &mut vm)?);
+            }
+            let mark = vm.stack_mark();
+            let base = vm
+                .begin_call(self.index, &values)
+                .map_err(|e| fail_nested(&ctx, e))?;
+            (base, mark)
+        };
+        match drive(py, &ctx, base, mark) {
+            Ok(value) => {
+                let vm = ctx.vm.borrow();
+                Ok(value_to_py(py, &ctx, &vm, value)?.unbind())
+            }
+            Err(e) => Err(fail_nested(&ctx, e)),
+        }
     }
-    let host_line = Rc::new(RefCell::new(0u32));
-    let bytes = chunk.as_bytes();
-    if let Some(callable) = host_call {
-        let line_cell = Rc::clone(&host_line);
-        let mut host_fn = |name: &str, args: Vec<Value>, heap: &mut Heap| {
-            let _ = &line_cell;
-            call_python_host(
-                py,
-                &callable,
+
+    fn __repr__(&self) -> String {
+        if self.name == "<lambda>" {
+            "<fn>".into()
+        } else {
+            format!("<fn {}>", self.name)
+        }
+    }
+
+    fn __eq__(&self, other: &Bound<'_, PyAny>) -> bool {
+        other
+            .cast::<NativeFunction>()
+            .map(|o| o.borrow().index == self.index && o.borrow().ctx.ptr_eq(&self.ctx))
+            .unwrap_or(false)
+    }
+
+    fn __hash__(&self) -> u64 {
+        u64::from(self.index)
+    }
+}
+
+/// An Echo class instance passed to a host builtin. Opaque to Python except
+/// for its class name and display text.
+#[pyclass(unsendable, module = "echo_vm")]
+pub struct NativeInstance {
+    ctx: Weak<Ctx>,
+    #[pyo3(get)]
+    id: u32,
+    #[pyo3(get)]
+    class_name: String,
+}
+
+#[pymethods]
+impl NativeInstance {
+    fn __str__(&self) -> String {
+        self.ctx
+            .upgrade()
+            .and_then(|ctx| {
+                ctx.vm
+                    .try_borrow()
+                    .ok()
+                    .map(|vm| vm.render(Value::Instance(self.id)))
+            })
+            .unwrap_or_else(|| format!("{} {{...}}", self.class_name))
+    }
+
+    fn __repr__(&self) -> String {
+        self.__str__()
+    }
+
+    fn __eq__(&self, other: &Bound<'_, PyAny>) -> bool {
+        other
+            .cast::<NativeInstance>()
+            .map(|o| o.borrow().id == self.id && o.borrow().ctx.ptr_eq(&self.ctx))
+            .unwrap_or(false)
+    }
+
+    fn __hash__(&self) -> u64 {
+        u64::from(self.id)
+    }
+}
+
+fn fail_nested(ctx: &Ctx, e: VmError) -> PyErr {
+    let err = vm_error_to_py(&e);
+    let mut pending = ctx.pending.borrow_mut();
+    if pending.is_none() {
+        *pending = Some(e);
+    }
+    err
+}
+
+fn vm_error_to_py(e: &VmError) -> PyErr {
+    PyRuntimeError::new_err((
+        e.to_string(),
+        e.message.clone(),
+        e.line,
+        e.column,
+        e.code.clone(),
+    ))
+}
+
+/// Run the call at depth `base` to completion, servicing host calls. No VM
+/// borrow is held while Python runs, so host builtins can call back in.
+fn drive(py: Python<'_>, ctx: &Rc<Ctx>, base: usize, mark: usize) -> Result<Value, VmError> {
+    loop {
+        let exit = ctx.vm.borrow_mut().run(base);
+        match exit {
+            Ok(Exit::Done(value)) => return Ok(value),
+            Ok(Exit::Host {
                 name,
                 args,
-                heap,
-                crate::vm::HOST_LINE.with(|cell| cell.get()),
-            )
-        };
-        match vm.execute_bytes_with_host(bytes, Some(&mut host_fn)) {
-            Ok(code) => Ok((code, vm.output)),
-            Err(e) => {
-                if let Some(code) = echo_exit_code(&e.message) {
-                    Ok((code, vm.output))
-                } else {
-                    Err(PyRuntimeError::new_err(e.to_string()))
+                line,
+                column,
+            }) => match call_host(py, ctx, &name, &args, line, column) {
+                Ok(value) => ctx.vm.borrow_mut().push_value(value),
+                Err(e) => {
+                    ctx.vm.borrow_mut().abandon(base, mark);
+                    return Err(e);
                 }
-            }
-        }
-    } else {
-        match vm.execute_bytes(bytes) {
-            Ok(code) => Ok((code, vm.output)),
+            },
             Err(e) => {
-                if let Some(code) = echo_exit_code(&e.message) {
-                    Ok((code, vm.output))
-                } else {
-                    Err(PyRuntimeError::new_err(e.to_string()))
-                }
+                ctx.vm.borrow_mut().abandon(base, mark);
+                return Err(e);
             }
         }
     }
-}
-
-const ECHO_EXIT_MARKER: &str = "ECHO_EXIT:";
-
-fn echo_exit_code(message: &str) -> Option<i32> {
-    let idx = message.find(ECHO_EXIT_MARKER)?;
-    let rest = &message[idx + ECHO_EXIT_MARKER.len()..];
-    let token: String = rest
-        .chars()
-        .take_while(|c| *c == '-' || c.is_ascii_digit())
-        .collect();
-    if token.is_empty() || token == "-" {
-        return None;
-    }
-    token.parse().ok()
-}
-
-#[pyfunction]
-fn execute_quiet(py: Python<'_>, chunk: &Bound<'_, PyBytes>) -> PyResult<(i32, String)> {
-    execute(py, chunk, true, None, None)
 }
 
 const MUTATING_HOST: &[&str] = &[
@@ -100,140 +188,213 @@ const MUTATING_HOST: &[&str] = &[
     "reverse",
 ];
 
-fn call_python_host(
+fn call_host(
     py: Python<'_>,
-    callable: &Bound<'_, PyAny>,
+    ctx: &Rc<Ctx>,
     name: &str,
-    args: Vec<Value>,
-    heap: &mut Heap,
+    args: &[Value],
     line: u32,
-) -> Result<Value, String> {
-    let py_name = PyString::new(py, name);
+    column: u32,
+) -> Result<Value, VmError> {
+    let fail = |message: String| VmError::new(&message, line, column);
+    let Some(host) = ctx.host.as_ref() else {
+        return Err(fail(format!("unknown host builtin '{name}'")));
+    };
     let py_args = PyList::empty(py);
-    for value in &args {
-        let py_val =
-            value_to_py(py, *value, heap).map_err(|e| format!("host arg marshalling: {e}"))?;
-        py_args
-            .append(py_val)
-            .map_err(|e| format!("host arg marshalling: {e}"))?;
+    {
+        let vm = ctx.vm.borrow();
+        for value in args {
+            let item = value_to_py(py, ctx, &vm, *value)
+                .map_err(|e| fail(format!("host arg marshalling: {e}")))?;
+            py_args
+                .append(item)
+                .map_err(|e| fail(format!("host arg marshalling: {e}")))?;
+        }
     }
-    let result = callable
-        .call1((py_name, &py_args, line))
-        .map_err(|e| format!("host call failed: {e}"))?;
+    let result = match host.bind(py).call1((name, &py_args, line, column)) {
+        Ok(result) => {
+            ctx.pending.borrow_mut().take();
+            result
+        }
+        Err(e) => {
+            if let Some(nested) = ctx.pending.borrow_mut().take() {
+                return Err(nested);
+            }
+            return Err(fail(format!("host call failed: {e}")));
+        }
+    };
 
+    let mut vm = ctx.vm.borrow_mut();
     // Mutating builtins change the Python copy of lists/hashes — write back.
     if MUTATING_HOST.contains(&name) {
-        if let Some(Value::List(id)) = args.first().copied() {
-            if let Ok(obj) = py_args.get_item(0) {
-                if let Ok(list) = obj.downcast::<PyList>() {
-                    let mut items = Vec::with_capacity(list.len());
-                    for item in list.iter() {
-                        items.push(
-                            py_to_value(&item, heap)
-                                .map_err(|e| format!("host mutate writeback: {e}"))?,
-                        );
+        if let Ok(obj) = py_args.get_item(0) {
+            match args.first().copied() {
+                Some(Value::List(id)) => {
+                    if let Ok(list) = obj.cast::<PyList>() {
+                        let mut items = Vec::with_capacity(list.len());
+                        for item in list.iter() {
+                            items.push(
+                                py_to_value(&item, ctx, &mut vm)
+                                    .map_err(|e| fail(format!("host mutate writeback: {e}")))?,
+                            );
+                        }
+                        *vm.heap.list(id).borrow_mut() = items;
                     }
-                    *heap.list(id).borrow_mut() = items;
                 }
-            }
-        } else if let Some(Value::Hash(id)) = args.first().copied() {
-            if let Ok(obj) = py_args.get_item(0) {
-                if let Ok(dict) = obj.downcast::<PyDict>() {
-                    let mut pairs = Vec::with_capacity(dict.len());
-                    for (key_obj, val_obj) in dict.iter() {
-                        let key_str = if let Ok(s) = key_obj.downcast::<PyString>() {
-                            s.to_string()
-                        } else {
-                            return Err("host mutate writeback: hash key".into());
-                        };
-                        pairs.push((
-                            key_str.into(),
-                            py_to_value(&val_obj, heap)
-                                .map_err(|e| format!("host mutate writeback: {e}"))?,
-                        ));
+                Some(Value::Hash(id)) => {
+                    if let Ok(dict) = obj.cast::<PyDict>() {
+                        let mut pairs = Vec::with_capacity(dict.len());
+                        for (key_obj, val_obj) in dict.iter() {
+                            let Ok(key) = key_obj.cast::<PyString>() else {
+                                return Err(fail("host mutate writeback: hash key".into()));
+                            };
+                            let value = py_to_value(&val_obj, ctx, &mut vm)
+                                .map_err(|e| fail(format!("host mutate writeback: {e}")))?;
+                            pairs.push((key.to_string().into(), value));
+                        }
+                        *vm.heap.hash(id).borrow_mut() = pairs;
                     }
-                    *heap.hash(id).borrow_mut() = pairs;
                 }
+                _ => {}
             }
         }
     }
-
-    py_to_value(&result, heap).map_err(|e| format!("host return marshalling: {e}"))
+    py_to_value(&result, ctx, &mut vm).map_err(|e| fail(format!("host return marshalling: {e}")))
 }
 
-fn value_to_py<'py>(py: Python<'py>, value: Value, heap: &Heap) -> PyResult<Bound<'py, PyAny>> {
+fn value_to_py<'py>(
+    py: Python<'py>,
+    ctx: &Rc<Ctx>,
+    vm: &Vm,
+    value: Value,
+) -> PyResult<Bound<'py, PyAny>> {
+    let heap = &vm.heap;
     match value {
         Value::Null => Ok(py.None().into_bound(py)),
         Value::Bool(b) => Ok(PyBool::new(py, b).to_owned().into_any()),
         Value::Int(i) => Ok(i.into_pyobject(py)?.into_any()),
-        Value::Float(f) => Ok(PyFloat::new(py, f).to_owned().into_any()),
+        Value::BigInt(id) => Ok(heap.bigint(id).clone().into_pyobject(py)?.into_any()),
+        Value::Float(f) => Ok(PyFloat::new(py, f).into_any()),
         Value::Str(id) => Ok(PyString::new(py, heap.str(id)).into_any()),
         Value::List(id) => {
             let list = PyList::empty(py);
             for item in heap.list(id).borrow().iter() {
-                list.append(value_to_py(py, *item, heap)?)?;
+                list.append(value_to_py(py, ctx, vm, *item)?)?;
             }
             Ok(list.into_any())
         }
         Value::Hash(id) => {
             let dict = PyDict::new(py);
             for (key, val) in heap.hash(id).borrow().iter() {
-                dict.set_item(key.as_ref(), value_to_py(py, *val, heap)?)?;
+                dict.set_item(key.as_ref(), value_to_py(py, ctx, vm, *val)?)?;
             }
             Ok(dict.into_any())
         }
-        Value::Function(idx) => Ok(PyString::new(py, &format!("<fn#{idx}>")).into_any()),
-        Value::Builtin(b) => Ok(PyString::new(py, &format!("<builtin {b:?}>")).into_any()),
-        Value::HostBuiltin(id) => {
-            Ok(PyString::new(py, &format!("<host {}>", heap.str(id))).into_any())
+        Value::Function(index) => {
+            let (name, arity, required, variadic) = vm
+                .function_signature(index)
+                .ok_or_else(|| PyValueError::new_err(format!("unknown function #{index}")))?;
+            let function = NativeFunction {
+                ctx: Rc::downgrade(ctx),
+                index,
+                name,
+                arity,
+                required,
+                variadic,
+            };
+            Ok(Bound::new(py, function)?.into_any())
         }
-        Value::Instance(id) => Ok(PyString::new(py, &format!("<instance#{id}>")).into_any()),
+        Value::Builtin(b) => echo_builtin(py, ctx, builtin_name(b)),
+        Value::HostBuiltin(id) => echo_builtin(py, ctx, heap.str(id)),
+        Value::Instance(id) => {
+            let instance = NativeInstance {
+                ctx: Rc::downgrade(ctx),
+                id,
+                class_name: vm.class_name_of(id),
+            };
+            Ok(Bound::new(py, instance)?.into_any())
+        }
     }
 }
 
-fn py_to_value(obj: &Bound<'_, PyAny>, heap: &mut Heap) -> PyResult<Value> {
+/// Builtins travel as the walker's `EchoBuiltin(name)` so host code treats them alike.
+fn echo_builtin<'py>(py: Python<'py>, ctx: &Ctx, name: &str) -> PyResult<Bound<'py, PyAny>> {
+    match ctx.echo_builtin.as_ref() {
+        Some(cls) => cls.bind(py).call1((name,)),
+        None => Ok(PyString::new(py, &format!("<fn {name}>")).into_any()),
+    }
+}
+
+fn py_to_value(obj: &Bound<'_, PyAny>, ctx: &Rc<Ctx>, vm: &mut Vm) -> PyResult<Value> {
     if obj.is_none() {
         return Ok(Value::Null);
     }
     if obj.is_instance_of::<PyBool>() {
         return Ok(Value::Bool(obj.extract()?));
     }
-    if let Ok(i) = obj.extract::<i64>() {
-        return Ok(Value::Int(i));
+    if obj.is_instance_of::<PyInt>() {
+        if let Ok(i) = obj.extract::<i64>() {
+            return Ok(Value::Int(i));
+        }
+        let big: BigInt = obj.extract()?;
+        return Ok(vm.heap.alloc_int(big));
     }
-    if let Ok(f) = obj.extract::<f64>() {
-        return Ok(Value::Float(f));
+    if let Ok(f) = obj.cast::<PyFloat>() {
+        return Ok(Value::Float(f.value()));
     }
-    if let Ok(s) = obj.downcast::<PyString>() {
-        return Ok(heap.alloc_str(s.to_string()));
+    if let Ok(s) = obj.cast::<PyString>() {
+        return Ok(vm.heap.alloc_str(s.to_string()));
     }
-    if let Ok(list) = obj.downcast::<PyList>() {
+    if let Ok(list) = obj.cast::<PyList>() {
         let mut items = Vec::with_capacity(list.len());
         for item in list.iter() {
-            items.push(py_to_value(&item, heap)?);
+            items.push(py_to_value(&item, ctx, vm)?);
         }
-        return Ok(heap.alloc_list(items));
+        return Ok(vm.heap.alloc_list(items));
     }
-    if let Ok(tuple) = obj.downcast::<PyTuple>() {
+    if let Ok(tuple) = obj.cast::<PyTuple>() {
         let mut items = Vec::with_capacity(tuple.len());
         for item in tuple.iter() {
-            items.push(py_to_value(&item, heap)?);
+            items.push(py_to_value(&item, ctx, vm)?);
         }
-        return Ok(heap.alloc_list(items));
+        return Ok(vm.heap.alloc_list(items));
     }
-    if let Ok(dict) = obj.downcast::<PyDict>() {
+    if let Ok(dict) = obj.cast::<PyDict>() {
         let mut pairs = Vec::with_capacity(dict.len());
         for (key_obj, val_obj) in dict.iter() {
-            let key_str = if let Ok(s) = key_obj.downcast::<PyString>() {
-                s.to_string()
-            } else {
+            let Ok(key) = key_obj.cast::<PyString>() else {
                 return Err(PyTypeError::new_err(
                     "hash keys marshalled to Python must be strings",
                 ));
             };
-            pairs.push((key_str.into(), py_to_value(&val_obj, heap)?));
+            pairs.push((key.to_string().into(), py_to_value(&val_obj, ctx, vm)?));
         }
-        return Ok(heap.alloc_hash(pairs));
+        return Ok(vm.heap.alloc_hash(pairs));
+    }
+    let same_run = |other: &Weak<Ctx>| other.upgrade().is_some_and(|c| Rc::ptr_eq(&c, ctx));
+    if let Ok(function) = obj.cast::<NativeFunction>() {
+        let function = function.borrow();
+        if same_run(&function.ctx) {
+            return Ok(Value::Function(function.index));
+        }
+    }
+    if let Ok(instance) = obj.cast::<NativeInstance>() {
+        let instance = instance.borrow();
+        if same_run(&instance.ctx) {
+            return Ok(Value::Instance(instance.id));
+        }
+    }
+    if let Some(cls) = ctx.echo_builtin.as_ref() {
+        if obj.is_instance(cls.bind(obj.py()))? {
+            let name: String = obj.getattr("name")?.extract()?;
+            return Ok(match builtin_from_name(&name) {
+                Some(b) => Value::Builtin(b),
+                None => match vm.heap.alloc_str(name) {
+                    Value::Str(id) => Value::HostBuiltin(id),
+                    _ => unreachable!(),
+                },
+            });
+        }
     }
     Err(PyValueError::new_err(format!(
         "cannot marshal Python value to Echo: {}",
@@ -241,9 +402,86 @@ fn py_to_value(obj: &Bound<'_, PyAny>, heap: &mut Heap) -> PyResult<Value> {
     )))
 }
 
+#[pyfunction]
+#[pyo3(signature = (chunk, *, quiet=false, host_call=None, on_say=None))]
+fn execute(
+    py: Python<'_>,
+    chunk: &Bound<'_, PyBytes>,
+    quiet: bool,
+    host_call: Option<Bound<'_, PyAny>>,
+    on_say: Option<Bound<'_, PyAny>>,
+) -> PyResult<(i32, String)> {
+    let mut vm = Vm::new();
+    vm.quiet = quiet;
+    vm.has_host = host_call.is_some();
+    if let Some(callback) = on_say {
+        let callback = callback.unbind();
+        vm.say_hook = Some(Box::new(move |line: &str| {
+            Python::attach(|py| {
+                let _ = callback.bind(py).call1((line,));
+            });
+        }));
+    }
+    vm.load_bytes(chunk.as_bytes())
+        .map_err(|e| vm_error_to_py(&e))?;
+    let echo_builtin = if host_call.is_some() {
+        py.import("echo.runtime.functions")
+            .and_then(|m| m.getattr("EchoBuiltin"))
+            .ok()
+            .map(Bound::unbind)
+    } else {
+        None
+    };
+    let ctx = Rc::new(Ctx {
+        vm: RefCell::new(vm),
+        host: host_call.map(Bound::unbind),
+        pending: RefCell::new(None),
+        echo_builtin,
+    });
+    let (base, mark) = {
+        let mut vm = ctx.vm.borrow_mut();
+        let mark = vm.stack_mark();
+        (vm.begin_main().map_err(|e| vm_error_to_py(&e))?, mark)
+    };
+    let result = drive(py, &ctx, base, mark);
+    let output = std::mem::take(&mut ctx.vm.borrow_mut().output);
+    match result {
+        Ok(_) => Ok((0, output)),
+        Err(e) => match echo_exit_code(&e.message) {
+            Some(code) => Ok((code, output)),
+            None => Err(vm_error_to_py(&e)),
+        },
+    }
+}
+
+const ECHO_EXIT_MARKER: &str = "ECHO_EXIT:";
+
+fn echo_exit_code(message: &str) -> Option<i32> {
+    let idx = message.find(ECHO_EXIT_MARKER)?;
+    let rest = &message[idx + ECHO_EXIT_MARKER.len()..];
+    let token: String = rest
+        .chars()
+        .enumerate()
+        .take_while(|(i, c)| (*i == 0 && *c == '-') || c.is_ascii_digit())
+        .map(|(_, c)| c)
+        .collect();
+    if token.is_empty() || token == "-" {
+        return None;
+    }
+    token.parse().ok()
+}
+
+#[pyfunction]
+fn execute_quiet(py: Python<'_>, chunk: &Bound<'_, PyBytes>) -> PyResult<(i32, String)> {
+    execute(py, chunk, true, None, None)
+}
+
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(execute, m)?)?;
     m.add_function(wrap_pyfunction!(execute_quiet, m)?)?;
-    m.add("__version__", "3.1.0")?;
+    m.add_class::<NativeFunction>()?;
+    m.add_class::<NativeInstance>()?;
+    m.add("__version__", env!("CARGO_PKG_VERSION"))?;
+    m.add("CHUNK_VERSIONS", PyTuple::new(m.py(), SUPPORTED_VERSIONS)?)?;
     Ok(())
 }

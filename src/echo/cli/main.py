@@ -79,9 +79,11 @@ def _host_from_args(args: argparse.Namespace, *, program_args: list[str] | None 
 try:
     from rich.console import Console
     from rich.panel import Panel
+    from rich.text import Text
 except ImportError:
     Console = None
     Panel = None
+    Text = None
 
 
 def _resolve_run_runtime(runtime: str) -> str:
@@ -351,7 +353,8 @@ def _print_stack(interpreter: Interpreter, plain: bool) -> None:
 def _print_plain_error(title: str, message: str, plain: bool) -> None:
     if not plain and Console is not None and Panel is not None:
         try:
-            Console().print(Panel(message, title=title, border_style="red", expand=False))
+            # Text(): source snippets like `xs[i]` must not be read as Rich markup.
+            Console().print(Panel(Text(message), title=title, border_style="red", expand=False))
             return
         except UnicodeEncodeError:
             # Same surrogate-escape names that crash say() can appear in diagnostics.

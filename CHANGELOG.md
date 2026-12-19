@@ -1,5 +1,40 @@
 # Changelog
 
+## Unreleased
+
+Fixes from the 3.1.0 QA audit (#96–#118). The native VM now runs the same programs as the Python runtime with the same output and diagnostics, or refuses them with **E3901** so `--runtime auto` falls back.
+
+Release note: the compiler now writes bytecode chunk **v2**, so `echolang` and `echo-vm` must be released together. With an older `echo-vm`, `--runtime auto` uses the Python runtime and `--runtime native` reports **E3900**.
+
+Native VM:
+
+- Top-level variables read or written inside functions use the real value instead of a `<host NAME>` placeholder (#96).
+- Named arguments bind by name (#97). Default parameter values apply (#98). Destructured parameters bind (#99). Variadic parameters collect their arguments into a list (#100).
+- Echo functions can be passed to host builtins such as `map`, `filter` and `reduce` (#102).
+- Declared types are checked at runtime for variables, assignments, class fields and parameters (**E2001**, **E2706**) (#104).
+- Integers past 64 bits continue as arbitrary-precision integers instead of turning into floats or strings (#105).
+- `p.length` and `xs.length` method values are no longer compiled to `len()`; `auto` runs them on the Python runtime (#106).
+- Positional construction `P(3, 4)` works (#107). `type()` of a function is `fn` (#108).
+- Errors raised by host builtins keep their own code and message (`fail` **E2825**, `assert` **E2819**, `asInt` **E2606**, …) (#109).
+- VM errors use the same code, message, error label and column as the Python runtime; deep recursion reports the recursive call (#110).
+- `trace()` reports the call column and the enclosing function (#111).
+- Float division and modulo by zero abort with **E2102** / **E2103** (#118).
+- List and hash destructuring declarations run natively.
+
+Python runtime and checker:
+
+- Instances list fields in declaration order when defaults are used (#112).
+- A constant out-of-range string index is reported as **E2713** (#115).
+- `x.default("guest")` works when `x` is `null` (#117).
+- Error panels print source snippets such as `xs[i]` verbatim.
+
+Packaging and docs:
+
+- `echo-vm` builds with PyO3 0.30 and supports CPython 3.14 (#114).
+- The wheel workflow builds CPython 3.10–3.14 wheels for Linux x86_64, Windows x64 and macOS universal2, smoke-tests them without Rust, and collects them into one `echo-vm-dist` artifact (#113).
+- README and the CLI reference list the `echo-vm` platform and Python matrix (#113, #114).
+- The CLI reference documents that a normal run performs the static checks before the first line executes (#116).
+
 ## 3.1.0
 
 Packaging release for the native VM, plus the audit fixes that followed 3.0.0.

@@ -2,7 +2,15 @@
 
 from __future__ import annotations
 
-from echo.errors import EchoError, EchoRuntimeError
+from echo.errors import (
+    ArgumentError,
+    EchoError,
+    EchoIndexError,
+    EchoNameError,
+    EchoRuntimeError,
+    EchoTypeError,
+    SourceLocation,
+)
 from echo.frontend.ast.nodes import Program
 from echo.frontend.lexer import Lexer
 from echo.frontend.parser import Parser
@@ -33,11 +41,21 @@ def native_available() -> bool:
     return True
 
 
+# Bytecode chunk version emitted by the compiler (see bytecode.VERSION).
+_REQUIRED_CHUNK_VERSION = 2
+
+
 def _load_echo_vm():
     try:
         import echo_vm  # type: ignore
     except ImportError as exc:
         raise NativeRuntimeUnavailable(str(exc)) from exc
+    if _REQUIRED_CHUNK_VERSION not in getattr(echo_vm, "CHUNK_VERSIONS", (1,)):
+        version = getattr(echo_vm, "__version__", "unknown")
+        raise NativeRuntimeUnavailable(
+            f"echo-vm {version} cannot run bytecode chunk v{_REQUIRED_CHUNK_VERSION}; "
+            "install the echo-vm release that matches echolang"
+        )
     return echo_vm
 
 
@@ -61,7 +79,7 @@ def compile_source(source: str, filename: str = "<input>", *, host: Host | None 
         program,
         scope=SemanticAnalyzer.prelude_scope(program.location, host),
     )
-    return compile_program(program)
+    return compile_program(program, require_std=host.require_std)
 
 
 def run_native_source(
@@ -75,23 +93,18 @@ def run_native_source(
     effective_host = host if host is not None else Host()
     chunk = compile_source(source, filename, host=effective_host)
     echo_vm = _load_echo_vm()
+    host_call = make_host_call(effective_host, filename)
     try:
         # Always quiet in Rust so say() goes through Python stdout (redirect_stdout works).
         code, output = echo_vm.execute(
             chunk,
             quiet=True,
-            host_call=make_host_call(effective_host, filename),
+            host_call=host_call,
             on_say=None if capture else _emit_native_stdout,
         )
     except RuntimeError as exc:
-        exit_code = _echo_exit_code(str(exc))
-        if exit_code is not None:
-            return exit_code, ""
-        raise _native_runtime_error(str(exc), filename, source) from exc
-    text = str(output)
-    if not capture and text and False:
-        _emit_native_stdout(text)
-    return int(code), text
+        return _native_failure(exc, host_call, filename, source)
+    return int(code), str(output)
 
 
 def run_native_path(
@@ -104,25 +117,21 @@ def run_native_path(
     effective_host = host if host is not None else Host()
     chunk = compile_and_link(path, host=effective_host)
     echo_vm = _load_echo_vm()
+    host_call = make_host_call(effective_host, str(path))
     try:
         code, output = echo_vm.execute(
             chunk,
             quiet=True,
-            host_call=make_host_call(effective_host, str(path)),
+            host_call=host_call,
             on_say=None if capture else _emit_native_stdout,
         )
     except RuntimeError as exc:
-        exit_code = _echo_exit_code(str(exc))
-        if exit_code is not None:
-            return exit_code, ""
-        source = ""
         try:
             source = Path(path).read_text(encoding="utf-8")
         except OSError:
             source = ""
-        raise _native_runtime_error(str(exc), str(path), source) from exc
-    text = str(output)
-    return int(code), text
+        return _native_failure(exc, host_call, str(path), source)
+    return int(code), str(output)
 
 
 def _emit_native_stdout(text: str) -> None:
@@ -154,25 +163,61 @@ def _emit_native_stdout(text: str) -> None:
 
 def run_native_program(program: Program, *, host: Host | None = None) -> tuple[int, str]:
     effective_host = host if host is not None else Host()
-    chunk = compile_program(program)
+    chunk = compile_program(program, require_std=effective_host.require_std)
     echo_vm = _load_echo_vm()
+    host_call = make_host_call(effective_host)
     try:
-        host_call = make_host_call(effective_host)
         code, output = echo_vm.execute(chunk, host_call=host_call)
     except RuntimeError as exc:
-        exit_code = _echo_exit_code(str(exc))
-        if exit_code is not None:
-            return exit_code, ""
-        raise EchoRuntimeError(str(exc), code="E3902") from exc
+        filename = program.location.filename if program.location else None
+        return _native_failure(exc, host_call, filename or "<input>", "")
     return int(code), str(output)
 
 
-def _native_runtime_error(message: str, filename: str, source: str = "") -> EchoRuntimeError:
-    """Map a VM failure onto an Echo diagnostic with file and line."""
-    from echo.errors import SourceLocation
+_ERROR_CLASSES: dict[str, type[EchoRuntimeError]] = {
+    **dict.fromkeys(("E2713", "E2715"), EchoIndexError),
+    **dict.fromkeys(
+        (
+            "E2001",
+            "E2108",
+            "E2704",
+            "E2705",
+            "E2706",
+            "E2710",
+            "E2712",
+            "E2714",
+            "E2716",
+            "E3206",
+            "E3207",
+        ),
+        EchoTypeError,
+    ),
+    **dict.fromkeys(("E2202", "E2205", "E2707"), ArgumentError),
+    "E2002": EchoNameError,
+}
+
+
+def _native_failure(exc: RuntimeError, host_call, filename: str, source: str) -> tuple[int, str]:
+    """Turn a VM error into exit(), the host's own Echo error, or a mapped Echo diagnostic."""
+    args = exc.args
+    display = str(args[0]) if args else str(exc)
+    exit_code = _echo_exit_code(display)
+    if exit_code is not None:
+        return exit_code, ""
+    host_error = getattr(host_call, "last_error", None)
+    host_call.last_error = None
+    if host_error is not None and display.startswith("host call failed"):
+        raise host_error from exc
+    if len(args) >= 5:
+        message, line, column, code = str(args[1]), int(args[2]), int(args[3]), args[4]
+    else:
+        message, line, column, code = _parse_legacy_message(display)
+    raise _native_runtime_error(message, filename, source, line, column, code) from exc
+
+
+def _parse_legacy_message(text: str) -> tuple[str, int, int, str | None]:
     import re
 
-    text = message
     if text.startswith("host call failed: "):
         text = text[len("host call failed: ") :]
     line = 0
@@ -180,28 +225,25 @@ def _native_runtime_error(message: str, filename: str, source: str = "") -> Echo
     if match:
         line = int(match.group(1))
         text = text[: match.start()]
-    code = "E3902"
-    lowered = text.lower()
-    if "not found in hash" in lowered:
-        code = "E2711"
-    elif "by 0" in lowered:
-        code = "E2702"
-    elif "index out of range" in lowered:
-        code = "E2715"
-    elif "modulo by zero" in lowered or "remainder by zero" in lowered:
-        code = "E2103"
-    elif "division by zero" in lowered or "divide by zero" in lowered:
-        code = "E2102"
-        if text.strip().lower() == "division by zero":
-            text = "integer division by zero"
-    elif "nested too deeply" in lowered or "stack overflow" in lowered or "call stack" in lowered:
-        code = "E2797"
-        text = "Call stack nested too deeply"
-    elif "not defined" in lowered:
-        code = "E1002"
-    column = _native_column(source, line, code)
+    return text, line, 0, None
+
+
+def _native_runtime_error(
+    message: str,
+    filename: str,
+    source: str = "",
+    line: int = 0,
+    column: int = 0,
+    code: str | None = None,
+) -> EchoRuntimeError:
+    """Map a VM failure onto an Echo diagnostic with file, line and column."""
+    if code is None:
+        code = "E3902"
+    if column <= 0:
+        column = _native_column(source, line, code)
     location = SourceLocation(line or 1, column, filename) if line or filename else None
-    return EchoRuntimeError(text, location, code=code)
+    error_class = _ERROR_CLASSES.get(code, EchoRuntimeError)
+    return error_class(message, location, code=code)
 
 
 def _native_column(source: str, line: int, code: str) -> int:
@@ -211,11 +253,6 @@ def _native_column(source: str, line: int, code: str) -> int:
     if line > len(lines):
         return 1
     text = lines[line - 1]
-    marker = {"E2102": "/", "E2103": "%", "E2711": "[", "E2715": "["}.get(code)
-    if marker:
-        found = text.find(marker)
-        if found >= 0:
-            return found + 1
     stripped = len(text) - len(text.lstrip())
     return stripped + 1 if text.strip() else 1
 

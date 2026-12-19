@@ -14,34 +14,48 @@ on:
 permissions:
   contents: read
 
+# Supported echo-vm matrix (keep README.md and docs/reference/cli-and-execution-model.md in sync):
+# CPython 3.10–3.14 on Linux x86_64 (manylinux), Windows x64 and macOS (universal2: arm64 + x86_64).
 jobs:
   wheels:
-    name: wheel (${{ matrix.os }})
+    name: wheel (${{ matrix.platform }})
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-latest
-            # The manylinux image puts every installed interpreter on PATH, and
-            # maturin builds a wheel for each one. PyO3 0.23 cannot target 3.14+.
-            wheel_args: --release --out dist --features python -i python3.10 -i python3.11 -i python3.12 -i python3.13
-          - os: macos-latest
-            wheel_args: --release --out dist --features python
-          - os: windows-latest
-            wheel_args: --release --out dist --features python
+          - platform: linux-x86_64
+            os: ubuntu-latest
+            target: x86_64
+            # The manylinux image ships every CPython; pick the supported ones.
+            interpreters: -i python3.10 -i python3.11 -i python3.12 -i python3.13 -i python3.14
+          - platform: macos-universal2
+            os: macos-latest
+            target: universal2-apple-darwin
+            interpreters: --find-interpreter
+          - platform: windows-x64
+            os: windows-latest
+            target: x64
+            interpreters: --find-interpreter
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.11"
+          # --find-interpreter builds one wheel per Python on PATH (macOS / Windows).
+          python-version: |
+            3.10
+            3.11
+            3.12
+            3.13
+            3.14
       - uses: dtolnay/rust-toolchain@stable
       - name: Build wheels
         uses: PyO3/maturin-action@v1
         with:
           working-directory: crates/echo-vm
           command: build
-          args: ${{ matrix.wheel_args }}
+          target: ${{ matrix.target }}
+          args: --release --out dist --features python ${{ matrix.interpreters }}
           # sccache inside the manylinux container fails the Linux wheel build
           # (docker exits 1). Host builds on macOS/Windows are unaffected.
           sccache: "false"
@@ -49,17 +63,87 @@ jobs:
       - name: Upload wheels
         uses: actions/upload-artifact@v4
         with:
-          name: echo-vm-wheels-${{ matrix.os }}
+          name: echo-vm-wheels-${{ matrix.platform }}
           path: crates/echo-vm/dist/*
 
-  test-native-linux:
-    name: native tests (linux)
+  sdist:
+    name: sdist
     runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build sdist
+        uses: PyO3/maturin-action@v1
+        with:
+          working-directory: crates/echo-vm
+          command: sdist
+          args: --out dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: echo-vm-sdist
+          path: crates/echo-vm/dist/*
+
+  wheel-smoke:
+    # Install the built wheels without a Rust toolchain (--only-binary) and run Echo natively.
+    name: smoke (${{ matrix.os }}, py${{ matrix.python }})
+    needs: wheels
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # macos-15-intel checks the x86_64 half of the universal2 wheel.
+        os: [ubuntu-latest, macos-latest, macos-15-intel, windows-latest]
+        python: ["3.10", "3.14"]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.11"
+          python-version: ${{ matrix.python }}
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: echo-vm-wheels-*
+          path: wheels
+          merge-multiple: true
+      - name: Install echolang + echo-vm wheel
+        shell: bash
+        run: |
+          python -m pip install -U pip
+          python -m pip install --only-binary :all: --no-index --find-links wheels echo-vm
+          python -m pip install -e .
+      - name: Run on the native VM
+        shell: bash
+        run: |
+          python -c "import echo_vm; print(echo_vm.__version__, echo_vm.CHUNK_VERSIONS)"
+          elang --runtime native examples/two_sum.echo
+
+  dist:
+    # One artifact with every wheel and the sdist, ready for `twine upload`.
+    name: collect dist
+    needs: [wheels, sdist, wheel-smoke]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: echo-vm-*
+          path: dist
+          merge-multiple: true
+      - run: ls -l dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: echo-vm-dist
+          path: dist/*
+
+  test-native-linux:
+    name: native tests (linux, py${{ matrix.python }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.14"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
       - uses: dtolnay/rust-toolchain@stable
       - name: Install echolang + echo_vm
         # maturin develop requires a venv (VIRTUAL_ENV / .venv); Actions has neither.

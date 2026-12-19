@@ -61,8 +61,15 @@ class UnboundMethod:
         )
 
 
+def is_native_function(value: object) -> bool:
+    """A compiled Echo function handed out by the native VM (echo_vm.NativeFunction)."""
+    return value.__class__.__name__ == "NativeFunction"
+
+
 def is_echo_callable(value: object) -> bool:
-    return isinstance(value, (EchoFunction, EchoBuiltin, BoundBuiltin, BoundMethod, UnboundMethod))
+    return isinstance(
+        value, (EchoFunction, EchoBuiltin, BoundBuiltin, BoundMethod, UnboundMethod)
+    ) or is_native_function(value)
 
 
 def callable_name(value: object) -> str:
@@ -72,7 +79,7 @@ def callable_name(value: object) -> str:
         return value.function.declaration.name
     if isinstance(value, UnboundMethod):
         return value.function.declaration.name
-    if isinstance(value, (EchoBuiltin, BoundBuiltin)):
+    if isinstance(value, (EchoBuiltin, BoundBuiltin)) or is_native_function(value):
         return value.name
     return "<fn>"
 

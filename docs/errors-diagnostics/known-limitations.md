@@ -9,7 +9,7 @@ What Echo still does **not** do. As of **3.0.0**, the language includes modules 
 ## Runtime and checker limits
 
 - The Python runtime runs interpretation on a larger stack. Recursive calls of a few thousand frames, including `d(150)` and `d(4000)`, complete. Deeper recursion reports **E2797** before the host stack is exhausted. The native VM handles about 100,000 frames and stops with **E2797** when the call stack is nested too deeply.
-- `elang check` reports parse and semantic errors. It catches literal and declared-type mistakes that do not need runtime values: operand types such as `"a" + 1`, methods that do not fit the declared receiver, unknown method names, unknown class fields, a constant zero divisor, a constant list or string index that is out of range, and `+=` whose constant operand types cannot be added. Failures that depend on values computed only at runtime are reported when the program runs.
+- `elang check` reports parse and semantic errors. It catches literal and declared-type mistakes that do not need runtime values: operand types such as `"a" + 1`, methods that do not fit the declared receiver, unknown method names, unknown class fields, a constant zero divisor, a constant list or string index that is out of range, and `+=` whose constant operand types cannot be added. Failures that depend on values computed only at runtime are reported when the program runs. A normal run (`elang program.echo`) performs the same static checks first, so a static error stops the program before its first line executes.
 - Diagnostics, including errors, are written to stdout.
 - 3.0.0 makes `--runtime auto` the CLI default and adds the optional native VM. Programs that relied on the Python walker as the implicit default can pass `--runtime python`.
 

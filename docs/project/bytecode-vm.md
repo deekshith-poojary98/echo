@@ -14,25 +14,29 @@ Source(s) → ModuleLoader → Analyzer → per-module compile → linker → Ch
                                                       ↘ (default) Python Interpreter
 ```
 
-## Chunk format (v1)
+## Chunk format (v2)
 
-Binary, little-endian.
+Binary, little-endian. The compiler writes v2; the VM also reads v1 chunks. `echo_vm.CHUNK_VERSIONS` lists the versions an installed VM accepts, and `echolang` falls back to the Python runtime (**E3900** under `--runtime native`) when its version is missing.
 
 | Field | Type | Notes |
 | --- | --- | --- |
 | magic | `[u8;4]` | `ECHO` |
-| version | `u16` | `1` |
+| version | `u16` | `2` |
 | flags | `u16` | reserved `0` |
 | const_count | `u32` | |
 | consts | … | see const encoding |
 | func_count | `u32` | |
-| funcs | … | name, arity, local_count, code_offset, code_len, line_offset |
+| funcs | … | name, arity `u16`, local_count `u16`, code_offset `u32`, code_len `u32`, flags `u32`, then (v2) `u32` param count + param name strings |
 | class_count | `u32` | |
 | classes | … | name, field_count, field name strings (declaration order) |
 | code_len | `u32` | |
 | code | `[u8; code_len]` | opcode stream |
 | line_len | `u32` | |
-| lines | `[u32; line_len]` | Echo 1-based source line per bytecode index (or sparse map: pairs) |
+| lines | `[u32; line_len]` | Echo 1-based source line per bytecode byte (`0` = the caller's call site) |
+| column_len | `u32` | v2 only |
+| columns | `[u32; column_len]` | 1-based source column per bytecode byte |
+
+Function flags: bit 31 marks the extended form. Bits 0–15 hold the required argument count, bit 16 marks a variadic last parameter (extra arguments are packed into a list), and bit 17 means local slot `arity` receives the number of arguments the caller supplied (the prologue fills defaults from it).
 
 ### Const encoding
 
@@ -45,7 +49,7 @@ Each const: `tag: u8` then payload.
 | 2 | i64 | `i64` |
 | 3 | f64 | `f64` |
 | 4 | string | `u32` len + UTF-8 bytes |
-| 5 | bigint | `u32` len + decimal ASCII (fallback path) |
+| 5 | bigint | `u32` len + decimal ASCII |
 | 6 | function ref | `u32` function index |
 
 ### Calling convention
@@ -53,9 +57,10 @@ Each const: `tag: u8` then payload.
 - Arguments pushed left-to-right; `CALL arity` pops arity args + callee.
 - Callee is a function const or local holding a function.
 - Frame: `locals[0..arity)` = args; extra locals zeroed to null.
+- Too many or too few arguments abort with **E2202** / **E2205**. Missing defaulted parameters start as null; the function prologue evaluates their defaults, checks parameter types (**E2706**) and unpacks destructured parameters.
 - `RETURN` pops one value (or pushes null if void) and restores caller.
 
-## Opcodes (v1)
+## Opcodes (v2)
 
 | Op | Encoding | Stack effect |
 | --- | --- | --- |
@@ -89,7 +94,15 @@ Each const: `tag: u8` then payload.
 | `NEW` | `0x80` + `u32` class_id | …field values → instance |
 | `GET_FIELD` | `0x81` + `u32` name const | instance → field |
 | `SET_FIELD` | `0x82` + `u32` name const | instance value → instance |
+| `CHECK_TYPE` | `0x83` + `u8` mask + `u32` class const + `u32` message const | value → value (aborts on mismatch) |
+| `CHECK_LEN` | `0x84` + `u16` n + `u8` at_least | list → list (**E3206** / **E3205**) |
+| `GET_KEY` | `0x85` + `u32` key const | hash-or-instance → value (**E2711** / **E3207**) |
+| `CHECK_LOCAL` | `0x86` + `u16` slot + `CHECK_TYPE` operands | (checks a local) |
 | `ABORT` | `0x7F` | msg → (abort) |
+
+Type masks: int 1, float 2, str 4, bool 8, list 16, hash 32, fn 64, null 128. The class const is `0xFFFFFFFF` when no class is allowed. The first `{}` in the message is replaced by the value's Echo type name.
+
+Messages produced by the VM may start with `[Exxxx] `; the VM reports that code with the error.
 
 Relative jumps are from the address **after** the instruction.
 
@@ -100,7 +113,7 @@ Rust tagged values:
 - Immediate: `null`, `bool`, `i64`, `f64`
 - Heap: `Str`, `List`, `Hash`, `Function`, `Builtin` / `HostBuiltin`, `Instance`
 
-Integer arithmetic stays on `i64` until overflow (promotes toward float today; full BigInt path still growing).
+Integer arithmetic stays on `i64` until it overflows, then continues on arbitrary-precision integers, like the Python runtime.
 
 Truthiness matches Echo: falsy = `false`, `null`, `0`, `0.0`, `""`, `[]`, `{}`.
 
@@ -127,7 +140,12 @@ Prelude / Host builtins: core set in Rust (`say`, `length`, `type`, coercions, l
 | Modules `import` / `export` (local + `std/…`) | yes (linked chunk) |
 | Classes: fields, `this` methods, type methods, construction | yes |
 | Prelude / Host builtins | yes (Rust core + Python trampoline) |
-| `fail` | yes (`ABORT`) |
+| `fail` | yes (host builtin, **E2825**) |
+| Named arguments, defaults, variadic and destructured parameters | yes |
+| Destructuring declarations (`[a, b] = …`, `{ name } = …`) | yes (hash rest binding falls back) |
+| Declared types checked at runtime (variables, fields, parameters) | yes |
+| Echo functions as callbacks to host builtins (`map`, `filter`, …) | yes |
+| Positional construction `P(3, 4)` | yes |
 | `switch` (literal + type arms) | yes |
 | `echo-vm` wheels / `echolang[native]` | yes (CI builds; publish on tag) |
 
@@ -137,6 +155,8 @@ Under `--runtime auto`, these fall back to the Python walker. Under `--runtime n
 
 - `interface` / `implements` / `priv`
 - Lambdas
+- Bound method values (`p.length` without a call) and builtin method values (`xs.length`)
+- Range values, slices, multi-index assignment
 - `switch` destructuring arms (list/hash patterns)
 - Class inheritance (language-held)
 
