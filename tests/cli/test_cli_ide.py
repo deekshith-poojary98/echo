@@ -77,3 +77,38 @@ def test_bank_account_example_runs_with_scripted_input():
     assert result.exit_code == 0, result.stderr
     assert "Deposited $50.0." in result.stdout
     assert "Goodbye." in result.stdout
+
+
+def test_ide_child_process_reads_piped_input_and_reports_exit_code(tmp_path):
+    import subprocess
+    import sys
+
+    source = tmp_path / "prog.echo"
+    source.write_text('name: str = ask("Name: ");\nsay("Hi ${name}");\nexit(3);\n', encoding="utf-8")
+    completed = subprocess.run(
+        [sys.executable, "-m", "echo.ide.child", str(source), "<ide>"],
+        input="Ada\n",
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=60,
+    )
+    assert completed.stdout == "Name: Hi Ada\n"
+    assert completed.returncode == 3
+
+
+def test_ide_child_process_reports_diagnostics_on_stderr(tmp_path):
+    import subprocess
+    import sys
+
+    source = tmp_path / "bad.echo"
+    source.write_text("say(missing);\n", encoding="utf-8")
+    completed = subprocess.run(
+        [sys.executable, "-m", "echo.ide.child", str(source), "<ide>"],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=60,
+    )
+    assert completed.returncode == 1
+    assert "--> <ide>:1:5" in completed.stderr

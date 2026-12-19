@@ -2,25 +2,37 @@
 
 from __future__ import annotations
 
-import io
+import codecs
+import os
 import queue
 import re
+import subprocess
 import sys
+import tempfile
 import threading
 import time
 import tkinter as tk
 from pathlib import Path
-from tkinter import filedialog, font as tkfont, messagebox, ttk
+from tkinter import filedialog, font as tkfont, messagebox, simpledialog, ttk
 
+import echo
 from echo import __version__
 from echo.frontend.tokens import KEYWORDS, TYPE_NAMES
-from echo.ide.runner import RunResult, run_source
 from echo.runtime.builtins import builtin_names
 
 STARTER = 'say("Hello, Echo!");\n'
 GUTTER_WIDTH = 58
 MAX_HIGHLIGHT_CHARS = 200_000
+INDENT = "    "  # matches `elang fmt`
+RUN_LABEL = "▶  Run"
+STOP_LABEL = "■  Stop"
 IS_MAC = sys.platform == "darwin"
+MOD = "Command" if IS_MAC else "Control"
+MOD_LABEL = "⌘" if IS_MAC else "Ctrl+"
+MIN_FONT, MAX_FONT = 8, 32
+
+# Diagnostics look like "  --> path/to/file.echo:12:5"; filenames may contain ':'.
+_LOCATION_RE = re.compile(r"^\s*--> (?P<file>.+):(?P<line>\d+):(?P<col>\d+)\s*$", re.MULTILINE)
 
 MONO_FONTS = ("JetBrains Mono", "SF Mono", "Menlo", "Cascadia Mono", "Consolas", "DejaVu Sans Mono")
 UI_FONTS = ("SF Pro Text", "Inter", "Segoe UI", "Helvetica Neue", "Ubuntu", "DejaVu Sans")
@@ -33,26 +45,6 @@ _SYNTAX_RE = re.compile(
     r"|(?P<name>[A-Za-z_]\w*)"
 )
 _IMPORT_RE = re.compile(r"^\s*import\b", re.MULTILINE)
-
-
-class _IdeStdin(io.TextIOBase):
-    """stdin for the program thread: asks the UI for a line and waits for it."""
-
-    def __init__(self, events: queue.Queue) -> None:
-        super().__init__()
-        self._events = events
-        self._answers: queue.Queue[str] = queue.Queue()
-
-    def readable(self) -> bool:
-        return True
-
-    def readline(self, size: int = -1) -> str:
-        self._events.put(("input",))
-        return self._answers.get()
-
-    def answer(self, line: str) -> None:
-        """Called on the UI thread; an empty string means end of input."""
-        self._answers.put(line)
 
 
 class Palette:
@@ -69,6 +61,8 @@ class Palette:
     danger = "#f4677a"
     selection = "#28344f"
     line_highlight = "#171b26"
+    error_line = "#3a1d26"
+    danger_hi = "#ff8494"
     keyword = "#c792f0"
     type_name = "#67d3f5"
     string = "#98d472"
@@ -98,6 +92,7 @@ class FlatButton(tk.Frame):
         primary: bool = False,
         padx: int = 13,
         pady: int = 6,
+        tooltip: str | None = None,
     ) -> None:
         self._idle_bg = Palette.accent if primary else Palette.surface_hi
         self._hover_bg = Palette.accent_hi if primary else Palette.border
@@ -119,6 +114,14 @@ class FlatButton(tk.Frame):
             widget.bind("<Enter>", lambda _e: self._paint(self._hover_bg))
             widget.bind("<Leave>", lambda _e: self._paint(self._idle_bg))
             widget.bind("<ButtonRelease-1>", self._on_click)
+        if tooltip:
+            # The label covers the whole frame, so hover events land on it.
+            Tooltip(self._label, tooltip)
+
+    def restyle(self, text: str, idle_bg: str, hover_bg: str) -> None:
+        self._idle_bg, self._hover_bg = idle_bg, hover_bg
+        self._label.configure(text=text)
+        self._paint(idle_bg)
 
     def _paint(self, color: str) -> None:
         self.configure(bg=color)
@@ -127,6 +130,55 @@ class FlatButton(tk.Frame):
     def _on_click(self, _event: tk.Event) -> None:
         self._paint(self._hover_bg)
         self._command()
+
+
+class Tooltip:
+    """Small hover hint shown below a widget after a short delay."""
+
+    def __init__(self, widget: tk.Widget, text: str) -> None:
+        self._widget = widget
+        self._text = text
+        self._window: tk.Toplevel | None = None
+        self._job: str | None = None
+        widget.bind("<Enter>", self._schedule, add="+")
+        widget.bind("<Leave>", self._hide, add="+")
+        widget.bind("<ButtonPress>", self._hide, add="+")
+
+    def _schedule(self, _event: tk.Event) -> None:
+        self._cancel()
+        self._job = self._widget.after(450, self._show)
+
+    def _cancel(self) -> None:
+        if self._job is not None:
+            self._widget.after_cancel(self._job)
+            self._job = None
+
+    def _show(self) -> None:
+        self._job = None
+        if self._window is not None:
+            return
+        x = self._widget.winfo_rootx()
+        y = self._widget.winfo_rooty() + self._widget.winfo_height() + 6
+        self._window = tk.Toplevel(self._widget)
+        self._window.wm_overrideredirect(True)
+        self._window.wm_geometry(f"+{x}+{y}")
+        tk.Label(
+            self._window,
+            text=self._text,
+            bg=Palette.surface_hi,
+            fg=Palette.text,
+            padx=8,
+            pady=4,
+            bd=0,
+            highlightthickness=1,
+            highlightbackground=Palette.border,
+        ).pack()
+
+    def _hide(self, _event: tk.Event | None = None) -> None:
+        self._cancel()
+        if self._window is not None:
+            self._window.destroy()
+            self._window = None
 
 
 class EditorText(tk.Text):
@@ -162,6 +214,11 @@ class LineNumbers(tk.Canvas):
         )
         self._editor = editor
         self._font = font
+        self.error_line: int | None = None
+
+    def set_font(self, font) -> None:
+        self._font = font
+        self.redraw()
 
     def redraw(self) -> None:
         self.delete("all")
@@ -172,13 +229,18 @@ class LineNumbers(tk.Canvas):
             if metrics is None:
                 break
             line = int(index.split(".")[0])
+            if line == self.error_line:
+                color = Palette.danger
+                self.create_text(10, metrics[1], anchor="nw", text="●", font=self._font, fill=color)
+            else:
+                color = Palette.text if line == current else Palette.faint
             self.create_text(
                 GUTTER_WIDTH - 14,
                 metrics[1],
                 anchor="ne",
                 text=str(line),
                 font=self._font,
-                fill=Palette.text if line == current else Palette.faint,
+                fill=color,
             )
             index = self._editor.index(f"{index}+1line")
 
@@ -191,10 +253,14 @@ class EchoIdeApp:
         self.root.minsize(820, 560)
         self.root.configure(bg=Palette.bg)
 
-        self._mono = self._pick_font(MONO_FONTS, "Courier", 13 if IS_MAC else 11)
-        self._mono_small = (self._mono[0], self._mono[1] - 2)
+        family, size = self._pick_font(MONO_FONTS, "Courier", 13 if IS_MAC else 11)
+        self._default_code_size = size
+        # Named fonts so zooming restyles every widget that uses them.
+        self._mono = tkfont.Font(self.root, family=family, size=size)
+        self._mono_small = tkfont.Font(self.root, family=family, size=size - 2)
         self._ui = self._pick_font(UI_FONTS, "Helvetica", 12 if IS_MAC else 9)
         self._ui_bold = (*self._ui, "bold")
+        self._ui_small = (self._ui[0], self._ui[1] - 1)
 
         self.path: Path | None = None
         self._dirty = False
@@ -202,7 +268,13 @@ class EchoIdeApp:
         self._baseline = ""
         self._highlight_job: str | None = None
         self._events: queue.Queue[tuple] = queue.Queue()
-        self._stdin: _IdeStdin | None = None
+        self._proc: subprocess.Popen[bytes] | None = None
+        self._run_id = 0
+        self._run_started = 0.0
+        self._stopped = False
+        self._stderr_text = ""
+        self._saw_output = False
+        self._timer_job: str | None = None
 
         self._style_scrollbars()
         self._build_menu()
@@ -261,15 +333,43 @@ class EchoIdeApp:
         file_menu.add_command(label="Quit", command=self._on_quit, accelerator=self._accel("Q"))
         menubar.add_cascade(label="File", menu=file_menu)
 
+        edit_menu = tk.Menu(menubar, tearoff=0)
+        edit_menu.add_command(label="Undo", command=lambda: self._edit("<<Undo>>"), accelerator=self._accel("Z"))
+        edit_menu.add_command(
+            label="Redo", command=lambda: self._edit("<<Redo>>"), accelerator=self._accel("Shift+Z")
+        )
+        edit_menu.add_separator()
+        edit_menu.add_command(
+            label="Toggle Comment", command=self._toggle_comment, accelerator=self._accel("/")
+        )
+        edit_menu.add_command(label="Indent", command=self._indent_lines, accelerator="Tab")
+        edit_menu.add_command(label="Outdent", command=self._dedent_lines, accelerator="Shift+Tab")
+        edit_menu.add_command(label="Go to Line…", command=self._goto_line, accelerator=self._accel("L"))
+        menubar.add_cascade(label="Edit", menu=edit_menu)
+
+        view_menu = tk.Menu(menubar, tearoff=0)
+        view_menu.add_command(label="Zoom In", command=lambda: self._zoom(1), accelerator=self._accel("+"))
+        view_menu.add_command(label="Zoom Out", command=lambda: self._zoom(-1), accelerator=self._accel("-"))
+        view_menu.add_command(label="Actual Size", command=lambda: self._zoom(0), accelerator=self._accel("0"))
+        menubar.add_cascade(label="View", menu=view_menu)
+
         run_menu = tk.Menu(menubar, tearoff=0)
         run_menu.add_command(label="Run", command=self._run, accelerator=self._accel("R"))
-        run_menu.add_command(label="Clear Output", command=self._clear_output)
+        run_menu.add_command(label="Stop", command=self._stop, accelerator=self._accel("."))
+        run_menu.add_separator()
+        run_menu.add_command(label="Clear Output", command=self._clear_output, accelerator=self._accel("K"))
         menubar.add_cascade(label="Run", menu=run_menu)
 
         self.root.config(menu=menubar)
 
     def _accel(self, key: str) -> str:
         return f"Cmd+{key}" if IS_MAC else f"Ctrl+{key}"
+
+    def _edit(self, virtual_event: str) -> None:
+        try:
+            self.editor.event_generate(virtual_event)
+        except tk.TclError:
+            pass
 
     def _build_toolbar(self) -> None:
         bar = tk.Frame(self.root, bg=Palette.surface)
@@ -284,9 +384,23 @@ class EchoIdeApp:
             brand, text="Echo", bg=Palette.surface, fg=Palette.text, font=self._ui_bold, padx=6
         ).pack(side=tk.LEFT)
 
-        FlatButton(inner, "▶  Run", self._run, font=self._ui_bold, primary=True).pack(side=tk.LEFT)
-        for label, command in (("Open", self._open), ("Save", self._save)):
-            FlatButton(inner, label, command, font=self._ui).pack(side=tk.LEFT, padx=(8, 0))
+        self.run_button = FlatButton(
+            inner,
+            RUN_LABEL,
+            self._toggle_run,
+            font=self._ui_bold,
+            primary=True,
+            tooltip=f"Run ({MOD_LABEL}R or F5) · Stop ({MOD_LABEL}.)",
+        )
+        self.run_button.pack(side=tk.LEFT)
+        for label, command, key in (
+            ("New", self._new, "N"),
+            ("Open", self._open, "O"),
+            ("Save", self._save, "S"),
+        ):
+            FlatButton(
+                inner, label, command, font=self._ui, tooltip=f"{label} ({MOD_LABEL}{key})"
+            ).pack(side=tk.LEFT, padx=(8, 0))
 
         self.file_chip = tk.Label(
             inner,
@@ -334,7 +448,7 @@ class EchoIdeApp:
             pady=10,
             spacing1=2,
             spacing3=2,
-            tabs="2c",
+            tabs=self._mono.measure(INDENT),
         )
         self.gutter = LineNumbers(frame, editor=self.editor, font=self._mono_small)
         scrollbar = ttk.Scrollbar(
@@ -360,13 +474,23 @@ class EchoIdeApp:
             ("call", Palette.call),
         ):
             self.editor.tag_configure(tag, foreground=color)
+        self.editor.tag_configure("error_line", background=Palette.error_line)
+        self.editor.tag_lower("error_line")
         self.editor.tag_lower("current_line")
 
         self.editor.bind("<<Change>>", self._on_change)
         self.editor.bind("<<Modified>>", self._on_modified)
         self.editor.bind("<Configure>", lambda _e: self.gutter.redraw())
         self.editor.bind("<Tab>", self._on_tab)
+        self.editor.bind("<Shift-Tab>", self._on_shift_tab)
+        # X11 reports Shift+Tab as ISO_Left_Tab; Tk on macOS/Windows has no such keysym.
+        try:
+            self.editor.bind("<ISO_Left_Tab>", self._on_shift_tab)
+        except tk.TclError:
+            pass
         self.editor.bind("<Return>", self._on_return)
+        self.editor.bind("<BackSpace>", self._on_backspace)
+        self.editor.bind("<KeyRelease-braceright>", self._on_close_brace)
         return frame
 
     def _build_output_pane(self, master: tk.Misc) -> tk.Frame:
@@ -381,19 +505,33 @@ class EchoIdeApp:
             header, text="● Ready", bg=Palette.surface, fg=Palette.muted, font=self._ui, padx=12
         )
         self.status_pill.pack(side=tk.LEFT)
-        FlatButton(header, "Clear", self._clear_output, font=self._ui, padx=10, pady=3).pack(
-            side=tk.RIGHT
-        )
+        FlatButton(
+            header,
+            "Clear",
+            self._clear_output,
+            font=self._ui,
+            padx=10,
+            pady=3,
+            tooltip=f"Clear output ({MOD_LABEL}K)",
+        ).pack(side=tk.RIGHT)
 
         body = tk.Frame(frame, bg=Palette.surface)
         body.pack(fill=tk.BOTH, expand=True)
         self.output_body = body
 
-        # Shown only while the program waits on ask() / readLine().
+        # Console input for ask() / readLine(); shown while a program runs.
         self.input_row = tk.Frame(frame, bg=Palette.surface_hi)
+        tk.Frame(self.input_row, bg=Palette.border, height=1).pack(side=tk.TOP, fill=tk.X)
         tk.Label(
             self.input_row, text="›", bg=Palette.surface_hi, fg=Palette.accent, font=self._mono_small
         ).pack(side=tk.LEFT, padx=(14, 6), pady=6)
+        tk.Label(
+            self.input_row,
+            text="Enter sends a line · Ctrl+D ends input",
+            bg=Palette.surface_hi,
+            fg=Palette.faint,
+            font=self._ui_small,
+        ).pack(side=tk.RIGHT, padx=(6, 14))
         self.input_entry = tk.Entry(
             self.input_row,
             font=self._mono_small,
@@ -405,7 +543,7 @@ class EchoIdeApp:
             highlightthickness=0,
             bd=0,
         )
-        self.input_entry.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 14), pady=6)
+        self.input_entry.pack(side=tk.LEFT, fill=tk.X, expand=True, pady=6)
         self.input_entry.bind("<Return>", self._submit_input)
         self.input_entry.bind("<Control-d>", self._submit_eof)
 
@@ -433,6 +571,10 @@ class EchoIdeApp:
         self.output.tag_configure("stderr", foreground=Palette.danger)
         self.output.tag_configure("meta", foreground=Palette.faint)
         self.output.tag_configure("typed", foreground=Palette.accent)
+        self.output.tag_configure("location", foreground=Palette.danger_hi, underline=True)
+        self.output.tag_bind("location", "<Button-1>", self._on_location_click)
+        self.output.tag_bind("location", "<Enter>", lambda _e: self.output.configure(cursor="hand2"))
+        self.output.tag_bind("location", "<Leave>", lambda _e: self.output.configure(cursor=""))
         return frame
 
     def _build_status_bar(self) -> None:
@@ -458,11 +600,26 @@ class EchoIdeApp:
             "s": self._save,
             "r": self._run,
             "q": self._on_quit,
+            "k": self._clear_output,
+            "l": self._goto_line,
+            "period": self._stop,
+            "slash": self._toggle_comment,
+            "plus": lambda: self._zoom(1),
+            "equal": lambda: self._zoom(1),
+            "minus": lambda: self._zoom(-1),
+            "0": lambda: self._zoom(0),
         }
         for key, command in bindings.items():
             for modifier in ("Control", "Command"):
-                self.root.bind_all(f"<{modifier}-{key}>", lambda _e, c=command: self._shortcut(c))
+                sequence = f"<{modifier}-{key}>"
+                handler = lambda _e, c=command: self._shortcut(c)  # noqa: E731
+                self.root.bind_all(sequence, handler)
+                # Widget-level too: Text/Entry class bindings (Ctrl+K kill line,
+                # Ctrl+O open line, Ctrl+/ select all) would otherwise run first.
+                for widget in (self.editor, self.output, self.input_entry):
+                    widget.bind(sequence, handler)
         self.root.bind_all("<F5>", lambda _e: self._shortcut(self._run))
+        self.root.bind_all("<Shift-F5>", lambda _e: self._shortcut(self._stop))
 
     def _shortcut(self, command) -> str:
         command()
@@ -498,19 +655,149 @@ class EchoIdeApp:
         self._dirty = self._editor_text() != self._baseline
         self._refresh_labels()
         self._schedule_highlight()
+        self._clear_error_marker()
+
+    def _selected_lines(self) -> tuple[int, int] | None:
+        ranges = self.editor.tag_ranges("sel")
+        if not ranges:
+            return None
+        first, last = str(ranges[0]), str(ranges[-1])
+        start = int(first.split(".")[0])
+        end = int(last.split(".")[0])
+        # A selection ending at column 0 does not include that line.
+        if end > start and last.endswith(".0"):
+            end -= 1
+        return start, end
+
+    def _current_lines(self) -> tuple[int, int]:
+        selected = self._selected_lines()
+        if selected is not None:
+            return selected
+        line = int(self.editor.index(tk.INSERT).split(".")[0])
+        return line, line
+
+    def _edit_group(self, change) -> None:
+        self.editor.configure(autoseparators=False)
+        self.editor.edit_separator()
+        try:
+            change()
+        finally:
+            self.editor.edit_separator()
+            self.editor.configure(autoseparators=True)
+
+    def _indent_lines(self) -> None:
+        start, end = self._current_lines()
+
+        def change() -> None:
+            for line in range(start, end + 1):
+                self.editor.insert(f"{line}.0", INDENT)
+
+        self._edit_group(change)
+
+    def _dedent_lines(self) -> None:
+        start, end = self._current_lines()
+
+        def change() -> None:
+            for line in range(start, end + 1):
+                text = self.editor.get(f"{line}.0", f"{line}.end")
+                remove = len(text) - len(text.lstrip(" "))
+                remove = min(remove, len(INDENT))
+                if remove:
+                    self.editor.delete(f"{line}.0", f"{line}.{remove}")
+
+        self._edit_group(change)
+
+    def _toggle_comment(self) -> None:
+        start, end = self._current_lines()
+        lines = [self.editor.get(f"{n}.0", f"{n}.end") for n in range(start, end + 1)]
+        code = [text for text in lines if text.strip()]
+        if not code:
+            return
+        uncomment = all(text.lstrip().startswith("//") for text in code)
+        column = min(len(text) - len(text.lstrip(" ")) for text in code)
+
+        def change() -> None:
+            for offset, text in enumerate(lines):
+                if not text.strip():
+                    continue
+                line = start + offset
+                if uncomment:
+                    at = len(text) - len(text.lstrip(" "))
+                    width = 3 if text[at:].startswith("// ") else 2
+                    self.editor.delete(f"{line}.{at}", f"{line}.{at + width}")
+                else:
+                    self.editor.insert(f"{line}.{column}", "// ")
+
+        self._edit_group(change)
 
     def _on_tab(self, _event: tk.Event) -> str:
-        self.editor.insert(tk.INSERT, "  ")
+        if self._selected_lines() is not None:
+            self._indent_lines()
+        else:
+            column = int(self.editor.index(tk.INSERT).split(".")[1])
+            self.editor.insert(tk.INSERT, " " * (len(INDENT) - column % len(INDENT)))
         return "break"
+
+    def _on_shift_tab(self, _event: tk.Event) -> str:
+        self._dedent_lines()
+        return "break"
+
+    def _on_backspace(self, _event: tk.Event) -> str | None:
+        if self._selected_lines() is not None:
+            return None
+        before = self.editor.get("insert linestart", "insert")
+        # Inside leading whitespace, step back to the previous indent stop.
+        if before and not before.strip(" "):
+            width = len(before) % len(INDENT) or len(INDENT)
+            self.editor.delete(f"insert-{width}c", "insert")
+            return "break"
+        return None
+
+    def _on_close_brace(self, _event: tk.Event) -> None:
+        before = self.editor.get("insert linestart", "insert-1c")
+        if before and not before.strip(" ") and len(before) >= len(INDENT):
+            self.editor.delete("insert linestart", f"insert linestart+{len(INDENT)}c")
 
     def _on_return(self, _event: tk.Event) -> str:
         line = self.editor.get("insert linestart", "insert")
         indent = line[: len(line) - len(line.lstrip(" "))]
+        after = self.editor.get("insert", "insert lineend")
         if line.rstrip().endswith("{"):
-            indent += "  "
+            if after.strip().startswith("}"):
+                # Between braces: open an indented line and push "}" below it.
+                self.editor.insert(tk.INSERT, f"\n{indent}{INDENT}")
+                self.editor.mark_set("brace_return", tk.INSERT)
+                self.editor.mark_gravity("brace_return", tk.LEFT)
+                self.editor.insert(tk.INSERT, f"\n{indent}")
+                self.editor.mark_set(tk.INSERT, "brace_return")
+                self.editor.see(tk.INSERT)
+                return "break"
+            indent += INDENT
         self.editor.insert(tk.INSERT, f"\n{indent}")
         self.editor.see(tk.INSERT)
         return "break"
+
+    def _goto_line(self) -> None:
+        total = int(self.editor.index("end-1c").split(".")[0])
+        line = simpledialog.askinteger(
+            "Go to Line", f"Line number (1–{total}):", parent=self.root, minvalue=1, maxvalue=total
+        )
+        if line is not None:
+            self._focus_line(line)
+
+    def _focus_line(self, line: int, column: int = 0) -> None:
+        self.editor.mark_set(tk.INSERT, f"{line}.{column}")
+        self.editor.see(tk.INSERT)
+        self.editor.focus_set()
+        self._on_change()
+
+    def _zoom(self, step: int) -> None:
+        size = self._default_code_size if step == 0 else self._mono.cget("size") + step
+        size = max(MIN_FONT, min(MAX_FONT, size))
+        self._mono.configure(size=size)
+        self._mono_small.configure(size=max(MIN_FONT, size - 2))
+        self.editor.configure(tabs=self._mono.measure(INDENT))
+        self.gutter.redraw()
 
     def _schedule_highlight(self) -> None:
         if self._highlight_job is not None:
@@ -624,16 +911,46 @@ class EchoIdeApp:
         self.output.configure(state=tk.NORMAL)
         self.output.delete("1.0", tk.END)
         self.output.configure(state=tk.DISABLED)
-        self._set_status("Ready", Palette.muted)
+        if not self._running:
+            self._set_status("Ready", Palette.muted)
 
     def _show_output_placeholder(self) -> None:
-        self._write_output("Run your program to see output here.\n", "meta")
+        self._write_output(
+            f"Run your program ({MOD_LABEL}R or F5) to see output here.\n", "meta"
+        )
 
     def _write_output(self, text: str, tag: str | None = None) -> None:
         self.output.configure(state=tk.NORMAL)
         self.output.insert(tk.END, text, tag or ())
         self.output.see(tk.END)
         self.output.configure(state=tk.DISABLED)
+
+    def _toggle_run(self) -> None:
+        if self._running:
+            self._stop()
+        else:
+            self._run()
+
+    def _child_command(self, source_file: str) -> tuple[list[str], dict[str, str], Path | None]:
+        path = self.path
+        command = [
+            sys.executable,
+            "-u",
+            "-m",
+            "echo.ide.child",
+            source_file,
+            str(path) if path else "<ide>",
+        ]
+        if path is not None and path.is_file():
+            command.append(str(path))
+        env = dict(os.environ)
+        env["PYTHONIOENCODING"] = "utf-8"
+        # Make sure the child imports this same echo package, even from a source checkout.
+        package_root = str(Path(echo.__file__).resolve().parent.parent)
+        existing = env.get("PYTHONPATH")
+        env["PYTHONPATH"] = os.pathsep.join([package_root, existing]) if existing else package_root
+        cwd = path.parent if path is not None and path.parent.is_dir() else None
+        return command, env, cwd
 
     def _run(self) -> None:
         if self._running:
@@ -646,93 +963,213 @@ class EchoIdeApp:
             if self._dirty:
                 return
 
+        try:
+            fd, source_file = tempfile.mkstemp(prefix="echo-ide-", suffix=".echo")
+            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                handle.write(source)
+        except OSError as exc:
+            messagebox.showerror("Run failed", f"Could not write a temporary file: {exc}", parent=self.root)
+            return
+
+        command, env, cwd = self._child_command(source_file)
+        try:
+            proc = subprocess.Popen(
+                command,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                cwd=cwd,
+                env=env,
+                bufsize=0,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+        except OSError as exc:
+            os.unlink(source_file)
+            messagebox.showerror("Run failed", f"Could not start Python: {exc}", parent=self.root)
+            return
+
+        self._proc = proc
         self._running = True
+        self._stopped = False
+        self._stderr_text = ""
+        self._saw_output = False
+        self._run_started = time.perf_counter()
         self._clear_output()
-        self._set_status("Running…", Palette.accent)
-        path = self.path
-        started = time.perf_counter()
+        self._clear_error_marker()
+        self.run_button.restyle(STOP_LABEL, Palette.danger, Palette.danger_hi)
+        self.input_row.pack(side=tk.BOTTOM, fill=tk.X, before=self.output_body)
+        self.input_entry.delete(0, tk.END)
+        self._tick_timer()
+
         events = self._events
-        stdin = _IdeStdin(events)
-        self._stdin = stdin
 
-        def worker() -> None:
+        def read(stream, tag: str | None) -> None:
+            decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
+            while True:
+                chunk = stream.read(4096)  # unbuffered pipe: returns as soon as data arrives
+                if not chunk:
+                    break
+                text = decoder.decode(chunk)
+                if text:
+                    events.put(("out", text, tag))
+            text = decoder.decode(b"", final=True)
+            if text:
+                events.put(("out", text, tag))
+
+        readers = [
+            threading.Thread(target=read, args=(proc.stdout, None), daemon=True),
+            threading.Thread(target=read, args=(proc.stderr, "stderr"), daemon=True),
+        ]
+
+        def wait() -> None:
+            for reader in readers:
+                reader.join()
+            code = proc.wait()
             try:
-                result = run_source(
-                    source,
-                    filename=str(path) if path else "<ide>",
-                    path=path if path and path.is_file() else None,
-                    stdin=stdin,
-                    on_stdout=lambda text: events.put(("out", text, None)),
-                    on_stderr=lambda text: events.put(("out", text, "stderr")),
-                )
-            except Exception as exc:  # noqa: BLE001 — always deliver a result
-                # An uncaught exception used to kill the worker without
-                # enqueueing, leaving Run stuck until the IDE was restarted.
-                result = RunResult(exit_code=1, stderr=f"{type(exc).__name__}: {exc}\n")
-            events.put(("done", result, time.perf_counter() - started))
+                os.unlink(source_file)
+            except OSError:
+                pass
+            events.put(("done", code, time.perf_counter() - self._run_started))
 
-        threading.Thread(target=worker, daemon=True).start()
+        for reader in readers:
+            reader.start()
+        threading.Thread(target=wait, daemon=True).start()
         self._poll_run()
 
+    def _stop(self) -> None:
+        if not self._running or self._proc is None:
+            return
+        self._stopped = True
+        self._set_status("Stopping…", Palette.muted)
+        try:
+            self._proc.kill()
+        except OSError:
+            pass
+
+    def _tick_timer(self) -> None:
+        self._timer_job = None
+        if not self._running or self._stopped:
+            return
+        elapsed = time.perf_counter() - self._run_started
+        self._set_status(f"Running… {elapsed:.1f}s", Palette.accent)
+        self._timer_job = self.root.after(100, self._tick_timer)
+
     def _poll_run(self) -> None:
-        # Tk calls must stay on the UI thread, so the worker hands events over a queue.
+        # Tk calls must stay on the UI thread, so worker threads hand events over a queue.
         while True:
             try:
                 event = self._events.get_nowait()
             except queue.Empty:
                 break
-            kind = event[0]
-            if kind == "out":
-                self._write_output(event[1], event[2])
-            elif kind == "input":
-                self._begin_input()
-            elif kind == "done":
+            if event[0] == "out":
+                _, text, tag = event
+                self._saw_output = True
+                if tag == "stderr":
+                    self._stderr_text += text
+                self._write_output(text, tag)
+            elif event[0] == "done":
                 self._on_run_done(event[1], event[2])
                 return
         if self._running:
-            self.root.after(40, self._poll_run)
-
-    def _begin_input(self) -> None:
-        self._set_status("Waiting for input…", Palette.accent)
-        self.input_row.pack(side=tk.BOTTOM, fill=tk.X, before=self.output_body)
-        self.input_entry.delete(0, tk.END)
-        self.input_entry.focus_set()
+            self.root.after(30, self._poll_run)
 
     def _submit_input(self, _event: tk.Event | None = None) -> str:
-        if self._stdin is None or not self.input_row.winfo_ismapped():
+        proc = self._proc
+        if proc is None or proc.stdin is None or proc.stdin.closed:
             return "break"
         line = self.input_entry.get()
-        self._end_input()
+        self.input_entry.delete(0, tk.END)
         self._write_output(line + "\n", "typed")
-        self._stdin.answer(line + "\n")
+        try:
+            proc.stdin.write((line + "\n").encode("utf-8"))
+            proc.stdin.flush()
+        except OSError:
+            pass  # the program already exited; its "done" event is on the way
         return "break"
 
     def _submit_eof(self, _event: tk.Event | None = None) -> str:
-        if self._stdin is None or not self.input_row.winfo_ismapped():
+        proc = self._proc
+        if proc is None or proc.stdin is None or proc.stdin.closed:
             return "break"
-        self._end_input()
         self._write_output("^D\n", "meta")
-        self._stdin.answer("")
+        try:
+            proc.stdin.close()
+        except OSError:
+            pass
         return "break"
 
-    def _end_input(self) -> None:
-        self.input_row.pack_forget()
-        self._set_status("Running…", Palette.accent)
-
-    def _on_run_done(self, result: RunResult, elapsed: float) -> None:
+    def _on_run_done(self, code: int, elapsed: float) -> None:
         self._running = False
-        self._stdin = None
+        self._proc = None
+        if self._timer_job is not None:
+            self.root.after_cancel(self._timer_job)
+            self._timer_job = None
+        had_input_focus = self.root.focus_get() is self.input_entry
         self.input_row.pack_forget()
+        self.run_button.restyle(RUN_LABEL, Palette.accent, Palette.accent_hi)
+        if had_input_focus:
+            self.editor.focus_set()
 
-        # Output was streamed while the program ran; only note an empty run.
-        if not result.output:
+        if self._stopped:
+            self._write_output("\n■ Stopped\n", "meta")
+            self._set_status(f"Stopped after {elapsed:.1f}s", Palette.muted)
+            return
+        if not self._saw_output:
             self._write_output("(no output)\n", "meta")
-
-        if result.exit_code == 0:
+        if code == 0:
             self._set_status(f"Finished in {elapsed:.2f}s", Palette.success)
         else:
-            self._set_status(f"Exited with code {result.exit_code}", Palette.danger)
+            self._set_status(f"Exited with code {code}", Palette.danger)
+        self._mark_error_locations()
+
+    # ------------------------------------------------------------ diagnostics
+
+    def _is_current_file(self, name: str) -> bool:
+        if self.path is None:
+            return name == "<ide>"
+        return name in (str(self.path), "<ide>")
+
+    def _mark_error_locations(self) -> None:
+        text = self.output.get("1.0", "end-1c")
+        first: tuple[int, int] | None = None
+        for match in _LOCATION_RE.finditer(text):
+            start = self.output.index(f"1.0+{match.start('file')}c")
+            end = self.output.index(f"1.0+{match.end('col')}c")
+            self.output.tag_add("location", start, end)
+            if first is None and self._is_current_file(match.group("file")):
+                first = (int(match.group("line")), int(match.group("col")))
+        if first is None:
+            return
+        line, column = first
+        self.editor.tag_add("error_line", f"{line}.0", f"{line}.0+1line")
+        self.gutter.error_line = line
+        self.editor.see(f"{line}.0")
+        self.gutter.redraw()
+
+    def _clear_error_marker(self) -> None:
+        if self.gutter.error_line is None:
+            return
+        self.editor.tag_remove("error_line", "1.0", tk.END)
+        self.gutter.error_line = None
+        self.gutter.redraw()
+
+    def _on_location_click(self, event: tk.Event) -> None:
+        index = self.output.index(f"@{event.x},{event.y}")
+        line_text = self.output.get(f"{index} linestart", f"{index} lineend")
+        match = _LOCATION_RE.match(line_text)
+        if match is None:
+            return
+        if not self._is_current_file(match.group("file")):
+            self._set_status(f"Error is in {Path(match.group('file')).name}", Palette.muted)
+            return
+        self._focus_line(int(match.group("line")), max(int(match.group("col")) - 1, 0))
 
     def _on_quit(self) -> None:
-        if self._confirm_discard():
-            self.root.destroy()
+        if not self._confirm_discard():
+            return
+        if self._proc is not None:
+            try:
+                self._proc.kill()
+            except OSError:
+                pass
+        self.root.destroy()

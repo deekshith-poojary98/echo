@@ -24,41 +24,48 @@ The first argument must be the word `ide`. Running `elang ide.echo` executes a f
 
 ## Window layout and editor behavior
 
-- **Toolbar:** **▶ Run**, **Open**, and **Save** buttons on the left; the current file name on the right (with a `•` dot when there are unsaved edits).
+- **Toolbar:** **▶ Run** (it turns into a red **■ Stop** while a program runs), **New**, **Open**, and **Save** on the left; the current file name on the right (with a `•` dot when there are unsaved edits). Hover a button to see its shortcut.
 - **Editor pane:**
   - Line numbers in the left gutter, with the active line highlighted.
   - Live syntax highlighting for keywords, types, strings, numbers, comments, builtins, and calls.
-  - **Tab** inserts two spaces (`  `).
-  - **Enter** preserves the current line's indentation and adds two more spaces after `{`.
+  - Indentation uses four spaces, matching `elang fmt`. **Tab** indents to the next four-space stop (or indents every selected line); **Shift+Tab** outdents; **Backspace** inside leading spaces removes one indent level.
+  - **Enter** keeps the current indentation and adds a level after `{`. Pressing **Enter** between `{` and `}` puts the closing brace on its own line, and typing `}` on a blank indented line outdents it.
   - Buffers without `import` run straight from memory—you do not have to save first. If your program uses `import`, clicking **Run** prompts to save so Echo can resolve modules relative to the file on disk.
 - **OUTPUT pane:**
-  - Shows a status indicator (**● Ready**, **● Running…**, **● Finished in …s**, or **● Exited with code …**) and a **Clear** button.
+  - Shows a status indicator (**● Ready**, **● Running… 1.2s**, **● Finished in …s**, **● Exited with code …**, or **● Stopped after …s**) and a **Clear** button.
   - `say(...)` output appears in normal text; `eprint(...)` and Echo error diagnostics appear in red.
   - Output streams in while the program runs, so prompts and progress appear immediately.
-  - When a program calls `ask(...)` or `readLine()`, an input line appears under the output (status **● Waiting for input…**). Type your answer and press **Enter**; press **Ctrl+D** instead to signal end of input. Your answer is echoed into the output pane.
+  - While a program runs, an input line sits under the output for `ask(...)` and `readLine()`. Type a line and press **Enter** to send it (it is echoed into the output in blue); press **Ctrl+D** to signal end of input.
+  - When a run fails, the offending line is highlighted in the editor with a red dot in the gutter, and the `file:line:column` location in the diagnostic is a link—click it to jump to that spot. Editing the buffer clears the highlight.
   - Drag the divider between the editor and **OUTPUT** to resize either pane.
 - **Status bar:** displays the file path on the left, cursor position (`Ln …, Col …`), and the installed Echo version on the right.
+
+Each run happens in a separate Python process, so **Stop** can end a program that loops forever or waits on input, and a crashing program cannot take the IDE down with it. Saved files run with their own folder as the working directory, so relative paths such as `readFile("data.txt")` resolve next to the `.echo` file.
 
 ## Keyboard shortcuts
 
 | Action | macOS | Windows / Linux | Menu |
 | --- | --- | --- | --- |
 | Run program | `Cmd+R` or `F5` | `Ctrl+R` or `F5` | **Run → Run** |
+| Stop program | `Cmd+.` or `Shift+F5` | `Ctrl+.` or `Shift+F5` | **Run → Stop** |
+| Clear output | `Cmd+K` | `Ctrl+K` | **Run → Clear Output** |
 | New buffer | `Cmd+N` | `Ctrl+N` | **File → New** |
 | Open file | `Cmd+O` | `Ctrl+O` | **File → Open…** |
 | Save file | `Cmd+S` | `Ctrl+S` | **File → Save** |
 | Save As… | — | — | **File → Save As…** |
-| Clear output | — | — | **Run → Clear Output** |
+| Toggle `//` comment | `Cmd+/` | `Ctrl+/` | **Edit → Toggle Comment** |
+| Indent / outdent | `Tab` / `Shift+Tab` | `Tab` / `Shift+Tab` | **Edit → Indent / Outdent** |
+| Go to line | `Cmd+L` | `Ctrl+L` | **Edit → Go to Line…** |
+| Zoom in / out / reset | `Cmd+=` / `Cmd+-` / `Cmd+0` | `Ctrl+=` / `Ctrl+-` / `Ctrl+0` | **View** |
 | Quit | `Cmd+Q` | `Ctrl+Q` | **File → Quit** |
 
-If the buffer has unsaved changes, **New**, **Open**, and **Quit** ask for confirmation before discarding edits.
+If the buffer has unsaved changes, **New**, **Open**, and **Quit** ask for confirmation before discarding edits. Quitting while a program runs stops it.
 
 ## What `elang ide` does not do
 
 `elang ide` is intentionally a small, single-file scratchpad and runner:
 
-- **Stopping a running program:** there is no Stop button yet. A program that loops forever keeps running until you quit the IDE.
-- **Multi-file editing and IDE tooling:** there is no project sidebar, autocomplete, go-to-definition, inline diagnostics (`elang lsp`), or step debugger.
+- **Multi-file editing and IDE tooling:** there is no project sidebar, tabs, autocomplete, go-to-definition, inline diagnostics (`elang lsp`), find/replace, or step debugger.
 
 When you outgrow `elang ide`, install the VS Code / Cursor extension in `echo-syntax-highlighter/` from a repository clone—it starts `elang lsp` automatically for live diagnostics, builtin hover, go-to-definition, completion, and signature help.
 

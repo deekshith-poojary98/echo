@@ -44,7 +44,10 @@ Language server:
 
 Echo IDE:
 
-- `ask()` / `readLine()` no longer hang the IDE on "Running…". Output now streams into the OUTPUT pane as it is produced, and an input line appears while a program waits for input (Enter submits, Ctrl+D ends input). Without a stdin source, input reports **E2824** (end of input) instead of blocking on the launching terminal.
+- `ask()` / `readLine()` no longer hang the IDE on "Running…". Output streams into the OUTPUT pane as it is produced, and an input line sits under the output while a program runs (Enter sends a line, Ctrl+D ends input).
+- Programs run in a separate process: **Run** becomes **Stop** (`Cmd/Ctrl+.`, `Shift+F5`) and ends infinite loops or programs waiting on input, the status shows a live timer, and saved files run with their own folder as the working directory.
+- Failed runs highlight the error line in the editor (red gutter dot), and diagnostic `file:line:column` locations in the output are clickable.
+- Editor: four-space indentation matching `elang fmt`, block indent/outdent (Tab / Shift+Tab), smart Backspace, `}` auto-outdent, Enter between braces, Toggle Comment (`Cmd/Ctrl+/`), Go to Line (`Cmd/Ctrl+L`), zoom (`Cmd/Ctrl+=`, `-`, `0`), Clear Output (`Cmd/Ctrl+K`), Edit/View menus and toolbar tooltips with shortcuts.
 
 Documentation and site:
 
