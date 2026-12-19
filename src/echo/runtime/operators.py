@@ -5,7 +5,7 @@ import math
 from echo.errors import EchoRuntimeError, EchoTypeError, SourceLocation
 from echo.frontend.tokens import TokenType
 from echo.runtime.instances import ClassInstance
-from echo.runtime.values import is_truthy
+from echo.runtime.values import describe_type, is_truthy
 
 
 def binary_op(op: TokenType, left: object, right: object, location: SourceLocation | None = None) -> object:
@@ -18,7 +18,7 @@ def binary_op(op: TokenType, left: object, right: object, location: SourceLocati
             if isinstance(left, (int, float)) and isinstance(right, (int, float)) and not isinstance(left, bool) and not isinstance(right, bool):
                 return left + right
             raise EchoTypeError(
-                f"Cannot add {type(left).__name__} and {type(right).__name__}",
+                f"Cannot add {describe_type(left)} and {describe_type(right)}",
                 location,
                 code="E2101",
             )
@@ -57,7 +57,7 @@ def binary_op(op: TokenType, left: object, right: object, location: SourceLocati
         if op in {TokenType.LESS, TokenType.GREATER, TokenType.LESS_EQUAL, TokenType.GREATER_EQUAL}:
             if not _comparable(left, right):
                 raise EchoTypeError(
-                    f"Cannot compare {type(left).__name__} and {type(right).__name__}",
+                    f"Cannot compare {describe_type(left)} and {describe_type(right)}",
                     location,
                     code="E2104",
                 )
@@ -153,7 +153,7 @@ def unary_op(op: TokenType, operand: object, location: SourceLocation | None = N
         return not is_truthy(operand)
     if op == TokenType.MINUS:
         if isinstance(operand, bool) or not isinstance(operand, (int, float)):
-            raise EchoTypeError(f"Unary '-' requires a numeric operand, got {type(operand).__name__}", location, code="E2106")
+            raise EchoTypeError(f"Unary '-' requires a numeric operand, got {describe_type(operand)}", location, code="E2106")
         return -operand
     raise EchoRuntimeError(f"Unknown unary operator: {op.name}", location, code="E2107")
 

@@ -407,6 +407,7 @@ Functions may recurse.
   `foreach` over a range expression does
 - `foreach item: T in iterable { }` — iterable must be a `list` or `hash`
 - hashes iterate their keys as `str`
+- `foreach` iterates a snapshot taken when the loop starts, so mutating the list or hash in the body neither changes the iteration nor raises an error
 - `break` and `continue` are only valid inside loops (semantic error otherwise)
 
 Conditions use truthiness.
@@ -469,7 +470,7 @@ Quotes: `"..."` and `'...'`.
 
 Triple quotes: `"""..."""` and `'''...'''`. These may span lines.
 
-Escapes: `\\`, `\"`, `\'`, `\n`, `\t`, `\r`.
+Escapes: `\\`, `\"`, `\'`, `\n`, `\t`, `\r`, `\$` (a literal `$`, so `\${` is not interpolation). Any other backslash sequence is a lex error (**E0002**).
 
 Interpolation `${expression}` is allowed in both quote styles and in triples,
 including at the start of the string (`"${name}"`).

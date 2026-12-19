@@ -51,6 +51,7 @@ const OP_CHECK_LEN: u8 = 0x84;
 const OP_GET_KEY: u8 = 0x85;
 const OP_CHECK_LOCAL: u8 = 0x86;
 const OP_FREEZE: u8 = 0x87;
+const OP_ITER_SNAPSHOT: u8 = 0x88;
 const OP_ABORT: u8 = 0x7F;
 
 const TYPE_INT: u8 = 1;
@@ -916,6 +917,33 @@ impl Vm {
                 }
                 OP_FREEZE => {
                     heap.freeze(stack[sp - 1]);
+                }
+                OP_ITER_SNAPSHOT => {
+                    // foreach walks a copy: a list's items, or a hash's keys.
+                    stack[sp - 1] = match stack[sp - 1] {
+                        Value::List(id) => {
+                            let items = heap.list(id).borrow().clone();
+                            heap.alloc_list(items)
+                        }
+                        Value::Hash(id) => {
+                            let names: Vec<Rc<str>> = heap
+                                .hash(id)
+                                .borrow()
+                                .iter()
+                                .map(|(k, _)| k.clone())
+                                .collect();
+                            let keys: Vec<Value> =
+                                names.into_iter().map(|k| heap.alloc_str(k)).collect();
+                            heap.alloc_list(keys)
+                        }
+                        other => {
+                            let message = format!(
+                                "[E2703] foreach iterable must be a list or hash, got {}",
+                                other.type_name(heap, classes)
+                            );
+                            return Err(err(&message, op_ip));
+                        }
+                    };
                 }
                 OP_CHECK_TYPE | OP_CHECK_LOCAL => {
                     let value = if op == OP_CHECK_LOCAL {

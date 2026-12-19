@@ -173,6 +173,7 @@ from echo.runtime.builtins import (
     do_zip,
     prelude_builtin_names,
     require_int_convertible,
+    check_builtin_arity,
     resolve_builtin_args,
 )
 from echo.runtime.host import Host
@@ -1217,6 +1218,7 @@ class Interpreter:
         # first argument, so dispatch it like the standalone form.
         null_receiver = target is None and target_expr is not None
         args = resolve_builtin_args(method, raw_args, target is not None or null_receiver, location)
+        check_builtin_arity(method, len(args), target is not None or null_receiver, location)
         if method in MUTATING_METHODS and isinstance(target_expr, VariableExpression):
             if method != "reverse" or isinstance(target, list):
                 env.require_mutable(target_expr.name, location)

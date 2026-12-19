@@ -87,7 +87,12 @@ from echo.runtime.bytecode import (
     export_global,
     module_init_name,
 )
-from echo.runtime.builtins import core_builtin_names, prelude_builtin_names, resolve_builtin_args
+from echo.runtime.builtins import (
+    check_builtin_arity,
+    core_builtin_names,
+    prelude_builtin_names,
+    resolve_builtin_args,
+)
 
 
 class NativeCompileError(EchoError):
@@ -720,7 +725,10 @@ class BytecodeCompiler:
         self, name: str, arguments: list[Argument], has_target: bool, location
     ) -> list[Argument]:
         try:
-            return list(resolve_builtin_args(name, list(arguments), has_target, location))
+            resolved = list(resolve_builtin_args(name, list(arguments), has_target, location))
+            # The Python runtime reports the arity error when the call runs.
+            check_builtin_arity(name, len(resolved), has_target, location)
+            return resolved
         except EchoError as exc:
             raise NativeCompileError(exc.message, location) from exc
 
@@ -1448,6 +1456,7 @@ class BytecodeCompiler:
         idx_slot = self._local(locals_map, f"__foreach_i_{line}")
         var_slot = self._local(locals_map, statement.var)
         self._compile_expression(statement.iterable, locals_map)
+        self.chunk.emit(Op.ITER_SNAPSHOT, line)
         self.chunk.emit(Op.STORE_LOCAL, line)
         self.chunk.emit_u16(list_slot)
         zero = self.chunk.add_const(0)
