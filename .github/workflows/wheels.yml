@@ -38,8 +38,8 @@ jobs:
             target: x64
             interpreters: --find-interpreter
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           # --find-interpreter builds one wheel per Python on PATH (macOS / Windows).
           python-version: |
@@ -73,7 +73,7 @@ jobs:
           done
           ls -1
       - name: Upload wheels
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: echo-vm-wheels-${{ matrix.platform }}
           path: crates/echo-vm/dist/*
@@ -82,14 +82,14 @@ jobs:
     name: sdist
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Build sdist
         uses: PyO3/maturin-action@v1
         with:
           working-directory: crates/echo-vm
           command: sdist
           args: --out dist
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: echo-vm-sdist
           path: crates/echo-vm/dist/*
@@ -106,11 +106,11 @@ jobs:
         os: [ubuntu-latest, macos-latest, macos-15-intel, windows-latest]
         python: ["3.10", "3.14"]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python }}
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           pattern: echo-vm-wheels-*
           path: wheels
@@ -133,13 +133,13 @@ jobs:
     needs: [wheels, sdist, wheel-smoke]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           pattern: echo-vm-*
           path: dist
           merge-multiple: true
       - run: ls -l dist
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: echo-vm-dist
           path: dist/*
@@ -152,8 +152,8 @@ jobs:
       matrix:
         python: ["3.11", "3.14"]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python }}
       - uses: dtolnay/rust-toolchain@stable
