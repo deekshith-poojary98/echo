@@ -60,6 +60,18 @@ jobs:
           # (docker exits 1). Host builds on macOS/Windows are unaffected.
           sccache: "false"
           manylinux: auto
+      - name: Keep only supported CPython wheels
+        # Runner images can carry a pre-release CPython (3.15) that --find-interpreter also picks up.
+        shell: bash
+        working-directory: crates/echo-vm/dist
+        run: |
+          for wheel in *.whl; do
+            case "$wheel" in
+              *-cp310-cp310-*|*-cp311-cp311-*|*-cp312-cp312-*|*-cp313-cp313-*|*-cp314-cp314-*) ;;
+              *) echo "removing unsupported $wheel"; rm -f "$wheel" ;;
+            esac
+          done
+          ls -1
       - name: Upload wheels
         uses: actions/upload-artifact@v4
         with:

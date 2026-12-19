@@ -4,6 +4,7 @@
 [![Lint](https://github.com/deekshith-poojary98/echo/actions/workflows/lint.yml/badge.svg)](https://github.com/deekshith-poojary98/echo/actions/workflows/lint.yml)
 [![Docs](https://github.com/deekshith-poojary98/echo/actions/workflows/deploy-docs.yml/badge.svg)](https://deekshith-poojary98.github.io/echo/)
 [![PyPI](https://img.shields.io/pypi/v/echolang)](https://pypi.org/project/echolang/)
+[![echo-vm](https://img.shields.io/pypi/v/echo-vm?label=echo-vm)](https://pypi.org/project/echo-vm/)
 [![Python](https://img.shields.io/pypi/pyversions/echolang)](https://pypi.org/project/echolang/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
