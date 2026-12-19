@@ -1,3 +1,5 @@
+use num_bigint::BigInt;
+use num_traits::{Signed, ToPrimitive, Zero};
 use std::cell::RefCell;
 use std::fmt;
 use std::rc::Rc;
@@ -8,6 +10,8 @@ pub enum Value {
     Null,
     Bool(bool),
     Int(i64),
+    /// Integer outside the i64 range (heap id). Echo `int` is arbitrary precision.
+    BigInt(u32),
     Float(f64),
     Function(u32),
     Builtin(Builtin),
@@ -42,8 +46,10 @@ pub enum Builtin {
     Ensure,
     Default,
 }
+
 pub enum HeapObject {
     Str(Rc<str>),
+    BigInt(BigInt),
     List(RefCell<Vec<Value>>),
     Hash(RefCell<Vec<(Rc<str>, Value)>>),
     Instance {
@@ -62,6 +68,16 @@ impl Heap {
         let id = self.objects.len() as u32;
         self.objects.push(HeapObject::Str(s.into()));
         Value::Str(id)
+    }
+
+    /// Store an integer, keeping it inline when it fits in i64.
+    pub fn alloc_int(&mut self, value: BigInt) -> Value {
+        if let Some(small) = value.to_i64() {
+            return Value::Int(small);
+        }
+        let id = self.objects.len() as u32;
+        self.objects.push(HeapObject::BigInt(value));
+        Value::BigInt(id)
     }
 
     pub fn alloc_list(&mut self, items: Vec<Value>) -> Value {
@@ -92,6 +108,13 @@ impl Heap {
         }
     }
 
+    pub fn bigint(&self, id: u32) -> &BigInt {
+        match &self.objects[id as usize] {
+            HeapObject::BigInt(b) => b,
+            _ => panic!("bad bigint handle"),
+        }
+    }
+
     pub fn list(&self, id: u32) -> &RefCell<Vec<Value>> {
         match &self.objects[id as usize] {
             HeapObject::List(xs) => xs,
@@ -117,6 +140,15 @@ impl Heap {
         match &self.objects[id as usize] {
             HeapObject::Instance { fields, .. } => fields,
             _ => panic!("bad instance handle"),
+        }
+    }
+
+    /// The integer value of `Int` / `BigInt`, or None for other values.
+    pub fn int_value(&self, value: Value) -> Option<BigInt> {
+        match value {
+            Value::Int(i) => Some(BigInt::from(i)),
+            Value::BigInt(id) => Some(self.bigint(id).clone()),
+            _ => None,
         }
     }
 }
@@ -145,6 +177,26 @@ fn class_label(
         .unwrap_or_else(|| "Instance".into())
 }
 
+/// Function name as Echo shows it: `P::length` and `mod::f` display as `length` / `f`.
+pub fn short_function_name(name: &str) -> &str {
+    name.rsplit("::").next().unwrap_or(name)
+}
+
+/// Python float repr for finite and non-finite values.
+fn render_float(x: f64) -> String {
+    if x.is_nan() {
+        return "nan".into();
+    }
+    if x.is_infinite() {
+        return if x > 0.0 { "inf".into() } else { "-inf".into() };
+    }
+    if x.fract() == 0.0 {
+        format!("{x:.1}")
+    } else {
+        x.to_string()
+    }
+}
+
 impl Value {
     pub fn is_truthy(self, heap: &Heap) -> bool {
         match self {
@@ -152,6 +204,7 @@ impl Value {
             Value::Bool(b) => b,
             Value::Int(0) => false,
             Value::Int(_) => true,
+            Value::BigInt(_) => true,
             Value::Float(f) => f != 0.0,
             Value::Str(id) => !heap.str(id).is_empty(),
             Value::List(id) => !heap.list(id).borrow().is_empty(),
@@ -164,8 +217,23 @@ impl Value {
     pub fn as_index(self) -> Result<usize, String> {
         match self {
             Value::Int(i) if i >= 0 => Ok(i as usize),
-            Value::Int(_) => Err("list index out of range".into()),
+            Value::Int(_) | Value::BigInt(_) => Err("list index out of range".into()),
             _ => Err("list index must be int".into()),
+        }
+    }
+
+    /// Echo type name, matching the tree-walker's `type()`.
+    pub fn type_name(self, heap: &Heap, classes: &[crate::chunk::ClassInfo]) -> String {
+        match self {
+            Value::Null => "dynamic".into(),
+            Value::Bool(_) => "bool".into(),
+            Value::Int(_) | Value::BigInt(_) => "int".into(),
+            Value::Float(_) => "float".into(),
+            Value::Str(_) => "str".into(),
+            Value::List(_) => "list".into(),
+            Value::Hash(_) => "hash".into(),
+            Value::Function(_) | Value::Builtin(_) | Value::HostBuiltin(_) => "fn".into(),
+            Value::Instance(id) => class_label(heap.instance_class_id(id), Some(classes), None),
         }
     }
 
@@ -199,13 +267,8 @@ impl Value {
             Value::Null => "null".into(),
             Value::Bool(b) => if b { "true" } else { "false" }.into(),
             Value::Int(i) => i.to_string(),
-            Value::Float(x) => {
-                if x.fract() == 0.0 && x.is_finite() {
-                    format!("{x:.1}")
-                } else {
-                    x.to_string()
-                }
-            }
+            Value::BigInt(id) => heap.bigint(id).to_string(),
+            Value::Float(x) => render_float(x),
             Value::Str(id) => {
                 let text = heap.str(id);
                 if nested {
@@ -249,7 +312,7 @@ impl Value {
             Value::Function(idx) => {
                 let name = functions
                     .and_then(|items| items.get(idx as usize))
-                    .map(|f| f.name.as_str())
+                    .map(|f| short_function_name(&f.name))
                     .unwrap_or("");
                 if name.is_empty() {
                     format!("<fn#{idx}>")
@@ -259,8 +322,8 @@ impl Value {
                     format!("<fn {name}>")
                 }
             }
-            Value::Builtin(b) => format!("<builtin {b:?}>"),
-            Value::HostBuiltin(id) => format!("<host {}>", heap.str(id)),
+            Value::Builtin(b) => format!("<fn {}>", crate::chunk::builtin_name(b)),
+            Value::HostBuiltin(id) => format!("<fn {}>", heap.str(id)),
             Value::Instance(id) => {
                 let class_id = heap.instance_class_id(id);
                 if seen.contains(&(3, id)) {
@@ -301,6 +364,7 @@ impl fmt::Display for Value {
             Value::Null => write!(f, "null"),
             Value::Bool(b) => write!(f, "{b}"),
             Value::Int(i) => write!(f, "{i}"),
+            Value::BigInt(id) => write!(f, "<int#{id}>"),
             Value::Float(x) => write!(f, "{x}"),
             Value::Str(id) => write!(f, "<str#{id}>"),
             Value::List(id) => write!(f, "<list#{id}>"),
@@ -313,83 +377,177 @@ impl fmt::Display for Value {
     }
 }
 
+/// Integer -> float for mixed arithmetic. Python raises OverflowError here.
+fn int_to_f64(value: Value, heap: &Heap) -> Result<f64, String> {
+    match value {
+        Value::Int(i) => Ok(i as f64),
+        Value::BigInt(id) => heap
+            .bigint(id)
+            .to_f64()
+            .filter(|f| f.is_finite())
+            .ok_or_else(|| {
+                "[E2108] Numeric operator cannot convert an integer that is too large for float"
+                    .to_string()
+            }),
+        Value::Float(f) => Ok(f),
+        _ => Err("not a number".into()),
+    }
+}
+
+fn is_int(value: Value) -> bool {
+    matches!(value, Value::Int(_) | Value::BigInt(_))
+}
+
+fn is_number(value: Value) -> bool {
+    matches!(value, Value::Int(_) | Value::BigInt(_) | Value::Float(_))
+}
+
+fn big_pair(a: Value, b: Value, heap: &Heap) -> Option<(BigInt, BigInt)> {
+    Some((heap.int_value(a)?, heap.int_value(b)?))
+}
+
 #[inline(always)]
 pub fn add(a: Value, b: Value, heap: &mut Heap) -> Result<Value, String> {
     match (a, b) {
         (Value::Int(x), Value::Int(y)) => Ok(match x.checked_add(y) {
             Some(v) => Value::Int(v),
-            None => Value::Float(x as f64 + y as f64),
+            None => heap.alloc_int(BigInt::from(x) + y),
         }),
         (Value::Float(x), Value::Float(y)) => Ok(Value::Float(x + y)),
-        (Value::Int(x), Value::Float(y)) => Ok(Value::Float(x as f64 + y)),
-        (Value::Float(x), Value::Int(y)) => Ok(Value::Float(x + y as f64)),
         (Value::Str(x), Value::Str(y)) => {
             let s = format!("{}{}", heap.str(x), heap.str(y));
             Ok(heap.alloc_str(s))
+        }
+        (Value::List(x), Value::List(y)) => {
+            let mut items = heap.list(x).borrow().clone();
+            items.extend(heap.list(y).borrow().iter().copied());
+            Ok(heap.alloc_list(items))
+        }
+        _ if is_int(a) && is_int(b) => {
+            let (x, y) = big_pair(a, b, heap).unwrap();
+            Ok(heap.alloc_int(x + y))
+        }
+        _ if is_number(a) && is_number(b) => {
+            Ok(Value::Float(int_to_f64(a, heap)? + int_to_f64(b, heap)?))
         }
         _ => Err(format!("cannot add {a} and {b}")),
     }
 }
 
 #[inline(always)]
-pub fn sub(a: Value, b: Value) -> Result<Value, String> {
+pub fn sub(a: Value, b: Value, heap: &mut Heap) -> Result<Value, String> {
     match (a, b) {
         (Value::Int(x), Value::Int(y)) => Ok(match x.checked_sub(y) {
             Some(v) => Value::Int(v),
-            None => Value::Float(x as f64 - y as f64),
+            None => heap.alloc_int(BigInt::from(x) - y),
         }),
         (Value::Float(x), Value::Float(y)) => Ok(Value::Float(x - y)),
-        (Value::Int(x), Value::Float(y)) => Ok(Value::Float(x as f64 - y)),
-        (Value::Float(x), Value::Int(y)) => Ok(Value::Float(x - y as f64)),
+        _ if is_int(a) && is_int(b) => {
+            let (x, y) = big_pair(a, b, heap).unwrap();
+            Ok(heap.alloc_int(x - y))
+        }
+        _ if is_number(a) && is_number(b) => {
+            Ok(Value::Float(int_to_f64(a, heap)? - int_to_f64(b, heap)?))
+        }
         _ => Err(format!("cannot subtract {a} and {b}")),
     }
 }
 
 #[inline(always)]
-pub fn mul(a: Value, b: Value) -> Result<Value, String> {
+pub fn mul(a: Value, b: Value, heap: &mut Heap) -> Result<Value, String> {
     match (a, b) {
         (Value::Int(x), Value::Int(y)) => Ok(match x.checked_mul(y) {
             Some(v) => Value::Int(v),
-            None => Value::Float(x as f64 * y as f64),
+            None => heap.alloc_int(BigInt::from(x) * y),
         }),
         (Value::Float(x), Value::Float(y)) => Ok(Value::Float(x * y)),
-        (Value::Int(x), Value::Float(y)) => Ok(Value::Float(x as f64 * y)),
-        (Value::Float(x), Value::Int(y)) => Ok(Value::Float(x * y as f64)),
+        _ if is_int(a) && is_int(b) => {
+            let (x, y) = big_pair(a, b, heap).unwrap();
+            Ok(heap.alloc_int(x * y))
+        }
+        _ if is_number(a) && is_number(b) => {
+            Ok(Value::Float(int_to_f64(a, heap)? * int_to_f64(b, heap)?))
+        }
         _ => Err(format!("cannot multiply {a} and {b}")),
     }
 }
 
+/// `/`: ints truncate toward zero; any float operand gives a float.
 #[inline(always)]
-pub fn div_trunc(a: Value, b: Value) -> Result<Value, String> {
-    match (a, b) {
-        (Value::Int(_), Value::Int(0)) => Err("division by zero".into()),
-        (Value::Int(x), Value::Int(y)) => Ok(Value::Int(x / y)),
-        (Value::Float(x), Value::Float(y)) => Ok(Value::Float(x / y)),
-        (Value::Int(x), Value::Float(y)) => Ok(Value::Float(x as f64 / y)),
-        (Value::Float(x), Value::Int(y)) => Ok(Value::Float(x / y as f64)),
-        _ => Err(format!("cannot divide {a} and {b}")),
+pub fn div_trunc(a: Value, b: Value, heap: &mut Heap) -> Result<Value, String> {
+    if is_int(a) && is_int(b) {
+        if let (Value::Int(x), Value::Int(y)) = (a, b) {
+            if y == 0 {
+                return Err("[E2102] integer division by zero".into());
+            }
+            if let Some(v) = x.checked_div(y) {
+                return Ok(Value::Int(v));
+            }
+        }
+        let (x, y) = big_pair(a, b, heap).unwrap();
+        if y.is_zero() {
+            return Err("[E2102] integer division by zero".into());
+        }
+        return Ok(heap.alloc_int(x / y));
     }
+    if is_number(a) && is_number(b) {
+        let divisor = int_to_f64(b, heap)?;
+        if divisor == 0.0 {
+            return Err("[E2102] division by zero".into());
+        }
+        return Ok(Value::Float(int_to_f64(a, heap)? / divisor));
+    }
+    Err(format!("cannot divide {a} and {b}"))
+}
+
+/// `%`: ints use the truncated remainder (sign of the dividend), floats use
+/// Python's floored modulo (sign of the divisor), like the tree-walker.
+#[inline(always)]
+pub fn modulo(a: Value, b: Value, heap: &mut Heap) -> Result<Value, String> {
+    if is_int(a) && is_int(b) {
+        if let (Value::Int(x), Value::Int(y)) = (a, b) {
+            if y == 0 {
+                return Err("[E2103] integer modulo by zero".into());
+            }
+            return Ok(Value::Int(x.checked_rem(y).unwrap_or(0)));
+        }
+        let (x, y) = big_pair(a, b, heap).unwrap();
+        if y.is_zero() {
+            return Err("[E2103] integer modulo by zero".into());
+        }
+        return Ok(heap.alloc_int(x % y));
+    }
+    if is_number(a) && is_number(b) {
+        let x = int_to_f64(a, heap)?;
+        let y = int_to_f64(b, heap)?;
+        if y == 0.0 {
+            return Err("[E2103] modulo by zero".into());
+        }
+        let mut r = x % y;
+        if r != 0.0 && (r < 0.0) != (y < 0.0) {
+            r += y;
+        }
+        return Ok(Value::Float(r));
+    }
+    Err(format!("cannot modulo {a} and {b}"))
 }
 
 #[inline(always)]
-pub fn modulo(a: Value, b: Value) -> Result<Value, String> {
-    match (a, b) {
-        (Value::Int(_), Value::Int(0)) => Err("modulo by zero".into()),
-        (Value::Int(x), Value::Int(y)) => Ok(Value::Int(x % y)),
-        _ => Err(format!("cannot modulo {a} and {b}")),
-    }
-}
-
-#[inline(always)]
-pub fn neg(a: Value) -> Result<Value, String> {
+pub fn neg(a: Value, heap: &mut Heap) -> Result<Value, String> {
     match a {
-        Value::Int(x) => Ok(Value::Int(-x)),
+        Value::Int(x) => Ok(match x.checked_neg() {
+            Some(v) => Value::Int(v),
+            None => heap.alloc_int(-BigInt::from(x)),
+        }),
+        Value::BigInt(id) => {
+            let negated = -heap.bigint(id).clone();
+            Ok(heap.alloc_int(negated))
+        }
         Value::Float(x) => Ok(Value::Float(-x)),
         _ => Err(format!("cannot negate {a}")),
     }
 }
 
-#[inline(always)]
 pub fn equals(a: Value, b: Value, heap: &Heap) -> Result<bool, String> {
     equals_rec(a, b, heap, &mut Vec::new(), 0)
 }
@@ -416,8 +574,11 @@ fn equals_rec(
         (Value::Bool(x), Value::Bool(y)) => Ok(x == y),
         (Value::Int(x), Value::Int(y)) => Ok(x == y),
         (Value::Float(x), Value::Float(y)) => Ok(x == y),
-        (Value::Int(x), Value::Float(y)) => Ok(x as f64 == y),
-        (Value::Float(x), Value::Int(y)) => Ok(x == y as f64),
+        _ if is_int(a) && is_int(b) => {
+            let (x, y) = big_pair(a, b, heap).unwrap();
+            Ok(x == y)
+        }
+        _ if is_number(a) && is_number(b) => Ok(cmp_numbers(a, b, heap) == OrderingLike::Equal),
         (Value::Str(x), Value::Str(y)) => Ok(heap.str(x) == heap.str(y)),
         (Value::Function(x), Value::Function(y)) => Ok(x == y),
         (Value::Builtin(x), Value::Builtin(y)) => Ok(x == y),
@@ -496,14 +657,37 @@ fn equals_rec(
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OrderingLike {
     Less,
     Equal,
     Greater,
 }
 
-#[inline(always)]
+fn cmp_numbers(a: Value, b: Value, heap: &Heap) -> OrderingLike {
+    if let Some((x, y)) = big_pair(a, b, heap) {
+        return match x.cmp(&y) {
+            std::cmp::Ordering::Less => OrderingLike::Less,
+            std::cmp::Ordering::Equal => OrderingLike::Equal,
+            std::cmp::Ordering::Greater => OrderingLike::Greater,
+        };
+    }
+    let as_f64 = |v: Value| match v {
+        Value::Int(i) => i as f64,
+        Value::BigInt(id) => {
+            let big = heap.bigint(id);
+            big.to_f64().unwrap_or(if big.is_negative() {
+                f64::NEG_INFINITY
+            } else {
+                f64::INFINITY
+            })
+        }
+        Value::Float(f) => f,
+        _ => f64::NAN,
+    };
+    cmp_f64(as_f64(a), as_f64(b))
+}
+
 pub fn compare(a: Value, b: Value, heap: &Heap) -> Result<OrderingLike, String> {
     match (a, b) {
         (Value::Int(x), Value::Int(y)) => Ok(if x < y {
@@ -514,14 +698,18 @@ pub fn compare(a: Value, b: Value, heap: &Heap) -> Result<OrderingLike, String> 
             OrderingLike::Equal
         }),
         (Value::Float(x), Value::Float(y)) => Ok(cmp_f64(x, y)),
-        (Value::Int(x), Value::Float(y)) => Ok(cmp_f64(x as f64, y)),
-        (Value::Float(x), Value::Int(y)) => Ok(cmp_f64(x, y as f64)),
+        _ if is_number(a) && is_number(b) => Ok(cmp_numbers(a, b, heap)),
         (Value::Str(x), Value::Str(y)) => Ok(if heap.str(x) < heap.str(y) {
             OrderingLike::Less
         } else if heap.str(x) > heap.str(y) {
             OrderingLike::Greater
         } else {
             OrderingLike::Equal
+        }),
+        (Value::Bool(x), Value::Bool(y)) => Ok(match x.cmp(&y) {
+            std::cmp::Ordering::Less => OrderingLike::Less,
+            std::cmp::Ordering::Equal => OrderingLike::Equal,
+            std::cmp::Ordering::Greater => OrderingLike::Greater,
         }),
         _ => Err(format!("cannot compare {a} and {b}")),
     }
@@ -609,5 +797,41 @@ mod tests {
         assert_eq!(equals(a, b, &heap), Ok(true));
         assert_eq!(equals(a, c, &heap), Ok(false));
         assert_eq!(equals(a, d, &heap), Ok(false));
+    }
+
+    #[test]
+    fn int_overflow_promotes_to_bigint() {
+        let mut heap = Heap::default();
+        let big = add(Value::Int(i64::MAX), Value::Int(1), &mut heap).unwrap();
+        assert!(matches!(big, Value::BigInt(_)));
+        assert_eq!(big.display(&heap), "9223372036854775808");
+        let back = sub(big, Value::Int(1), &mut heap).unwrap();
+        assert!(matches!(back, Value::Int(i64::MAX)));
+        let product = mul(Value::Int(i64::MAX), Value::Int(3), &mut heap).unwrap();
+        assert_eq!(product.display(&heap), "27670116110564327421");
+        let min = neg(Value::Int(i64::MIN), &mut heap).unwrap();
+        assert_eq!(min.display(&heap), "9223372036854775808");
+        let quotient = div_trunc(Value::Int(i64::MIN), Value::Int(-1), &mut heap).unwrap();
+        assert_eq!(quotient.display(&heap), "9223372036854775808");
+    }
+
+    #[test]
+    fn float_division_and_modulo_by_zero_abort() {
+        let mut heap = Heap::default();
+        let err = div_trunc(Value::Float(1.5), Value::Float(0.0), &mut heap).unwrap_err();
+        assert_eq!(err, "[E2102] division by zero");
+        let err = div_trunc(Value::Float(1.5), Value::Int(0), &mut heap).unwrap_err();
+        assert_eq!(err, "[E2102] division by zero");
+        let err = modulo(Value::Float(1.5), Value::Float(0.0), &mut heap).unwrap_err();
+        assert_eq!(err, "[E2103] modulo by zero");
+    }
+
+    #[test]
+    fn float_modulo_follows_divisor_sign() {
+        let mut heap = Heap::default();
+        let r = modulo(Value::Float(-7.0), Value::Float(3.0), &mut heap).unwrap();
+        assert!(matches!(r, Value::Float(x) if x == 2.0));
+        let r = modulo(Value::Int(-7), Value::Int(3), &mut heap).unwrap();
+        assert!(matches!(r, Value::Int(-1)));
     }
 }

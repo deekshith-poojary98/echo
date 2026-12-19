@@ -32,6 +32,8 @@ def echo_type_name(value: object) -> str:
         return value.class_name
     if isinstance(value, dict):
         return "hash"
+    if value.__class__.__name__ == "NativeInstance":
+        return value.class_name
     if _is_echo_function(value):
         return "fn"
     if callable(value):
@@ -71,6 +73,8 @@ def matches_type(value: object, type_spec: TypeAnnotation | str | None) -> bool:
     if isinstance(type_spec, UnionType):
         return any(matches_type(value, member) for member in type_spec.members)
     if isinstance(type_spec, ClassType):
+        if value.__class__.__name__ == "NativeInstance":
+            return value.class_name == type_spec.name
         if not isinstance(value, ClassInstance):
             return False
         if type_spec.class_id and value.record is not None and value.record.class_id:
@@ -125,6 +129,8 @@ def matches_type(value: object, type_spec: TypeAnnotation | str | None) -> bool:
                 declaration.return_type,
                 type_spec,
             )
+        if cls == "NativeFunction":
+            return value.variadic or value.required <= len(type_spec.param_types) <= value.arity
         if not _is_echo_function(value):
             return False
         declaration = value.declaration
@@ -485,6 +491,7 @@ def _is_echo_function(value: object) -> bool:
         "BoundBuiltin",
         "BoundMethod",
         "UnboundMethod",
+        "NativeFunction",
     }
 
 

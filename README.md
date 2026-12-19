@@ -68,7 +68,7 @@ To install the native runtime as well:
 pipx install "echolang[native]"
 ```
 
-Published `echo-vm` wheels currently cover macOS on Apple silicon for Python 3.11 and 3.13. Other platforms build that package from source, which needs a Rust toolchain.
+`echo-vm` wheels are built for CPython 3.10–3.14 on Linux x86_64 (manylinux), Windows x64, and macOS (universal2: Apple silicon and Intel). On other platforms pip builds `echo-vm` from source, which needs a Rust toolchain. `echo-vm` must be the release made with your `echolang`: when it is missing or too old, `elang` runs programs on the Python runtime instead.
 
 You can also install from GitHub:
 

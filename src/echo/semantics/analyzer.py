@@ -2805,7 +2805,7 @@ class SemanticAnalyzer:
             raise SemanticError(
                 f"{label} index {index} out of range",
                 expression.location,
-                code="E2715",
+                code="E2715" if kind == "list" else "E2713",
             )
 
     def _check_index_compound(self, statement: IndexCompoundAssignment, scope: Scope) -> None:

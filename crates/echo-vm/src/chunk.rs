@@ -8,7 +8,22 @@ pub struct Function {
     pub local_count: u16,
     pub code_offset: u32,
     pub code_len: u32,
+    /// Arguments that must be supplied; `arity - required` params have defaults.
+    pub required: u16,
+    /// Last param collects extra positional args into a list.
+    pub variadic: bool,
+    /// Local slot `arity` receives the supplied argument count (for default prologues).
+    pub has_argc: bool,
+    /// Parameter names (version 2+), for missing-argument diagnostics.
+    pub param_names: Vec<String>,
 }
+
+const FN_EXTENDED: u32 = 1 << 31;
+const FN_VARIADIC: u32 = 1 << 16;
+const FN_HAS_ARGC: u32 = 1 << 17;
+
+/// Chunk format versions this VM decodes.
+pub const SUPPORTED_VERSIONS: [u16; 2] = [1, 2];
 
 #[derive(Debug, Clone)]
 pub struct ClassInfo {
@@ -22,6 +37,8 @@ pub struct Chunk {
     pub classes: Vec<ClassInfo>,
     pub code: Vec<u8>,
     pub lines: Vec<u32>,
+    /// Source column per code byte (version 2+); empty when absent.
+    pub columns: Vec<u32>,
     pub heap: Heap,
 }
 
@@ -44,7 +61,7 @@ pub fn decode(bytes: &[u8]) -> Result<Chunk, DecodeError> {
     }
     let version = r.read_u16()?;
     let _flags = r.read_u16()?;
-    if version != 1 {
+    if !SUPPORTED_VERSIONS.contains(&version) {
         return Err(DecodeError(format!("unsupported chunk version {version}")));
     }
     let mut heap = Heap::default();
@@ -63,13 +80,32 @@ pub fn decode(bytes: &[u8]) -> Result<Chunk, DecodeError> {
         let local_count = r.read_u16()?;
         let code_offset = r.read_u32()?;
         let code_len = r.read_u32()?;
-        let _reserved = r.read_u32()?;
+        let flags = r.read_u32()?;
+        let extended = version >= 2 && flags & FN_EXTENDED != 0;
+        let mut param_names = Vec::new();
+        if version >= 2 {
+            let count = r.read_u32()? as usize;
+            for _ in 0..count {
+                let len = r.read_u32()? as usize;
+                let param = String::from_utf8(r.read_bytes(len)?.to_vec())
+                    .map_err(|_| DecodeError("parameter name utf-8".into()))?;
+                param_names.push(param);
+            }
+        }
         functions.push(Function {
             name,
             arity,
             local_count,
             code_offset,
             code_len,
+            required: if extended {
+                (flags & 0xFFFF) as u16
+            } else {
+                arity
+            },
+            variadic: extended && flags & FN_VARIADIC != 0,
+            has_argc: extended && flags & FN_HAS_ARGC != 0,
+            param_names,
         });
     }
     let class_count = r.read_u32()? as usize;
@@ -95,12 +131,21 @@ pub fn decode(bytes: &[u8]) -> Result<Chunk, DecodeError> {
     for _ in 0..line_len {
         lines.push(r.read_u32()?);
     }
+    let mut columns = Vec::new();
+    if version >= 2 {
+        let column_len = r.read_u32()? as usize;
+        columns.reserve(column_len);
+        for _ in 0..column_len {
+            columns.push(r.read_u32()?);
+        }
+    }
     Ok(Chunk {
         consts,
         functions,
         classes,
         code,
         lines,
+        columns,
         heap,
     })
 }
@@ -160,11 +205,10 @@ impl<'a> Reader<'a> {
                 let n = self.read_u32()? as usize;
                 let s = std::str::from_utf8(self.read_bytes(n)?)
                     .map_err(|_| DecodeError("bigint utf-8".into()))?;
-                if let Ok(v) = s.parse::<i64>() {
-                    Ok(Value::Int(v))
-                } else {
-                    Ok(heap.alloc_str(Rc::<str>::from(s)))
-                }
+                let value = s
+                    .parse::<num_bigint::BigInt>()
+                    .map_err(|_| DecodeError(format!("bad bigint const {s:?}")))?;
+                Ok(heap.alloc_int(value))
             }
             6 => Ok(Value::Function(self.read_u32()?)),
             tag => Err(DecodeError(format!("unknown const tag {tag}"))),
@@ -195,5 +239,30 @@ pub fn builtin_from_name(name: &str) -> Option<Builtin> {
         "ensure" => Some(Builtin::Ensure),
         "default" => Some(Builtin::Default),
         _ => None,
+    }
+}
+
+pub fn builtin_name(builtin: Builtin) -> &'static str {
+    match builtin {
+        Builtin::Say => "say",
+        Builtin::Length => "length",
+        Builtin::Type => "type",
+        Builtin::AsInt => "asInt",
+        Builtin::AsString => "asString",
+        Builtin::AsBool => "asBool",
+        Builtin::AsFloat => "asFloat",
+        Builtin::Push => "push",
+        Builtin::Slice => "slice",
+        Builtin::Clone => "clone",
+        Builtin::Fail => "fail",
+        Builtin::Keys => "keys",
+        Builtin::Values => "values",
+        Builtin::Empty => "empty",
+        Builtin::Reverse => "reverse",
+        Builtin::Join => "join",
+        Builtin::Contains => "contains",
+        Builtin::Has => "has",
+        Builtin::Ensure => "ensure",
+        Builtin::Default => "default",
     }
 }

@@ -30,6 +30,28 @@ Default runtime is `--runtime auto`: a single-file program uses the Rust VM when
 
 Echo requires Python **3.10 or newer**. CI runs the test suite on Python 3.11 and builds docs with Python 3.12.
 
+The optional native runtime (`echo-vm`, installed by `echolang[native]`) has wheels for CPython 3.10–3.14 on:
+
+| Platform | Wheel |
+| --- | --- |
+| Linux x86_64 | manylinux |
+| Windows | x64 |
+| macOS | universal2 (Apple silicon and Intel) |
+
+Other platforms build `echo-vm` from source and need a Rust toolchain. `echolang` and `echo-vm` are released together. If the installed `echo-vm` cannot run the bytecode this `echolang` produces, `--runtime auto` uses the Python runtime and `--runtime native` reports **E3900**.
+
+### Static checks run before the program
+
+`elang program.echo` parses and analyzes the whole program before the first line executes. Every static error that `elang check` reports below also stops a normal run, so nothing before the faulty line runs: no output, file writes, or other side effects. For example, this program prints nothing and reports **E2715**, because the constant index is out of range:
+
+```echo
+say("first line")
+xs: list = [1]
+say(xs[3])
+```
+
+Errors that need runtime values, such as an index computed while the program runs, still happen at that line, after the earlier lines have run.
+
 ### Check without running
 
 ```bash

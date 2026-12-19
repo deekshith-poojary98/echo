@@ -192,6 +192,7 @@ from echo.runtime.functions import (
     callable_name,
     check_return,
     is_echo_callable,
+    is_native_function,
     undefined_function,
 )
 from echo.runtime.operators import binary_op, echo_equal, unary_op
@@ -815,6 +816,9 @@ class Interpreter:
         for field_name, default_expr in record.field_defaults.items():
             if field_name not in values:
                 values[field_name] = self.evaluate(default_expr, default_env)  # type: ignore[arg-type]
+        ordered = {name: values[name] for name in record.field_types if name in values}
+        ordered.update(values)
+        values = ordered
         for field_name, value in values.items():
             expected = record.field_types.get(field_name)
             if expected is not None:
@@ -1147,6 +1151,14 @@ class Interpreter:
             return self._invoke_builtin_values(function.name, function.receiver, values, location)
         if isinstance(function, BoundMethod):
             return self._call_method_values(function.function, function.receiver, values, location)
+        if is_native_function(function):
+            if len(values) != function.arity:
+                raise ArgumentError(
+                    f"Function '{function.name}' expected {function.arity} arguments, got {len(values)}",
+                    location,
+                    code="E2707",
+                )
+            return function(*values)
         if not isinstance(function, EchoFunction):
             raise EchoTypeError("Expected a function value", location, code="E2705")
         declaration = function.declaration
@@ -1198,12 +1210,17 @@ class Interpreter:
         location: SourceLocation,
         target_expr: Expression | None,
     ) -> object:
-        args = resolve_builtin_args(method, raw_args, target is not None, location)
+        # `x.default("guest")` with x == null: the null receiver is still the
+        # first argument, so dispatch it like the standalone form.
+        null_receiver = target is None and target_expr is not None
+        args = resolve_builtin_args(method, raw_args, target is not None or null_receiver, location)
         if method in MUTATING_METHODS and isinstance(target_expr, VariableExpression):
             if method != "reverse" or isinstance(target, list):
                 env.require_mutable(target_expr.name, location)
 
         evaluated = [self.evaluate(arg.value, env) for arg in args]
+        if null_receiver:
+            evaluated.insert(0, None)
         collection = target if target is not None else (evaluated[0] if evaluated else None)
         if method in MUTATING_METHODS:
             if method != "reverse" or isinstance(collection, list):
@@ -1762,6 +1779,8 @@ class Interpreter:
     def _callable_has_arity(self, callback: object, arity: int) -> bool:
         if isinstance(callback, EchoFunction):
             return len(callback.declaration.parameters) == arity
+        if is_native_function(callback):
+            return callback.arity == arity
         from echo.runtime.builtin_types import builtin_callback_arity
 
         if isinstance(callback, EchoBuiltin):

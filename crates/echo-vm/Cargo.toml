@@ -15,7 +15,9 @@ path = "src/main.rs"
 required-features = []
 
 [dependencies]
-pyo3 = { version = "0.23", optional = true }
+num-bigint = "0.4"
+num-traits = "0.2"
+pyo3 = { version = "0.30", optional = true, features = ["num-bigint"] }
 
 [features]
 default = []
