@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 3.1.1 - 2026-12-19
 
 Fixes from the 3.1.0 QA audit (#96–#118). The native VM now runs the same programs as the Python runtime with the same output and diagnostics, or refuses them with **E3901** so `--runtime auto` falls back.
 

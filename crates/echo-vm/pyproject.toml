@@ -4,7 +4,7 @@ build-backend = "maturin"
 
 [project]
 name = "echo-vm"
-version = "3.1.0"
+version = "3.1.1"
 description = "Echo language Rust bytecode VM (optional native runtime for echolang)"
 requires-python = ">=3.10"
 license = "MIT"
