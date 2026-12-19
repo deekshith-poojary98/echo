@@ -79,8 +79,74 @@ def launch(source_path: str | Path | None = None) -> int:
     return 0
 
 
-class FlatButton(tk.Frame):
-    """Label-based button so colors survive the macOS aqua theme."""
+def rounded_rect(canvas: tk.Canvas, x1: float, y1: float, x2: float, y2: float, r: float, **kw) -> int:
+    """Filled rounded rectangle (Tk has no native corner radius)."""
+    r = min(r, (x2 - x1) / 2, (y2 - y1) / 2)
+    points = [
+        x1 + r, y1, x2 - r, y1, x2, y1, x2, y1 + r,
+        x2, y2 - r, x2, y2, x2 - r, y2, x1 + r, y2,
+        x1, y2, x1, y2 - r, x1, y1 + r, x1, y1,
+    ]  # fmt: skip
+    return canvas.create_polygon(points, smooth=True, **kw)
+
+
+class EchoLogo(tk.Canvas):
+    """The Echo mark: five rounded bars, same shape as the docs site logo."""
+
+    # (x, y, height) in a 128x128 box, bar width 16 — mirrors tools/build_classic_docs.py.
+    BARS = ((0, 48, 32), (26.75, 26.75, 74.5), (53.25, 0, 128), (80, 37.25, 53.5), (106.75, 21.25, 85.5))
+
+    def __init__(self, master: tk.Misc, size: int = 22, *, bg: str, color: str) -> None:
+        super().__init__(master, width=size, height=size, bg=bg, highlightthickness=0, bd=0)
+        scale = size / 128
+        for x, y, height in self.BARS:
+            cx = (x + 8) * scale
+            self.create_line(
+                cx, (y + 8) * scale, cx, (y + height - 8) * scale,
+                width=16 * scale, capstyle=tk.ROUND, fill=color,
+            )  # fmt: skip
+
+
+def make_icon(size: int = 128) -> tk.PhotoImage:
+    """Window/dock icon: the Echo bars on a dark rounded square."""
+    image = tk.PhotoImage(width=size, height=size)
+    scale = size / 128
+    radius = size * 0.22
+    bars = []
+    for x, y, height in EchoLogo.BARS:
+        bars.append(((x + 8) * scale, (y + 8) * scale, (y + height - 8) * scale, 8 * scale))
+
+    def in_bars(px: float, py: float) -> bool:
+        for cx, top, bottom, r in bars:
+            cy = min(max(py, top), bottom)
+            if (px - cx) ** 2 + (py - cy) ** 2 <= r * r:
+                return True
+        return False
+
+    def in_square(px: float, py: float) -> bool:
+        dx = max(radius - px, 0, px - (size - radius))
+        dy = max(radius - py, 0, py - (size - radius))
+        return dx * dx + dy * dy <= radius * radius
+
+    pad = size * 0.2  # shrink the bars so they sit inside the square
+    inner = size - 2 * pad
+    for row in range(size):
+        colors = []
+        for col in range(size):
+            if not in_square(col + 0.5, row + 0.5):
+                colors.append("#000000")
+                continue
+            bx = (col + 0.5 - pad) / inner * size
+            by = (row + 0.5 - pad) / inner * size
+            colors.append(Palette.accent_hi if in_bars(bx, by) else Palette.bg)
+        image.put("{" + " ".join(colors) + "}", to=(0, row))
+    return image
+
+
+class FlatButton(tk.Canvas):
+    """Rounded canvas button so colors and corners survive the macOS aqua theme."""
+
+    RADIUS = 8
 
     def __init__(
         self,
@@ -90,42 +156,50 @@ class FlatButton(tk.Frame):
         *,
         font,
         primary: bool = False,
-        padx: int = 13,
+        padx: int = 14,
         pady: int = 6,
         tooltip: str | None = None,
     ) -> None:
         self._idle_bg = Palette.accent if primary else Palette.surface_hi
         self._hover_bg = Palette.accent_hi if primary else Palette.border
-        fg = "#ffffff" if primary else Palette.text
-        super().__init__(master, bg=self._idle_bg, highlightthickness=0, bd=0, cursor="hand2")
-        self._command = command
-        self._label = tk.Label(
-            self,
-            text=text,
-            bg=self._idle_bg,
-            fg=fg,
-            font=font,
-            padx=padx,
-            pady=pady,
+        self._fg = "#ffffff" if primary else Palette.text
+        self._font = tkfont.Font(master, font=font)
+        self._padx, self._pady = padx, pady
+        self._text = text
+        width = self._font.measure(text) + 2 * padx
+        height = self._font.metrics("linespace") + 2 * pady
+        super().__init__(
+            master,
+            width=width,
+            height=height,
+            bg=master.cget("bg"),
+            highlightthickness=0,
+            bd=0,
             cursor="hand2",
         )
-        self._label.pack()
-        for widget in (self, self._label):
-            widget.bind("<Enter>", lambda _e: self._paint(self._hover_bg))
-            widget.bind("<Leave>", lambda _e: self._paint(self._idle_bg))
-            widget.bind("<ButtonRelease-1>", self._on_click)
+        self._command = command
+        self._shape = rounded_rect(self, 1, 1, width - 1, height - 1, self.RADIUS, fill=self._idle_bg, outline="")
+        self._caption = self.create_text(width / 2, height / 2, text=text, font=self._font, fill=self._fg)
+        self.bind("<Enter>", lambda _e: self._paint(self._hover_bg))
+        self.bind("<Leave>", lambda _e: self._paint(self._idle_bg))
+        self.bind("<ButtonRelease-1>", self._on_click)
         if tooltip:
-            # The label covers the whole frame, so hover events land on it.
-            Tooltip(self._label, tooltip)
+            Tooltip(self, tooltip)
 
     def restyle(self, text: str, idle_bg: str, hover_bg: str) -> None:
         self._idle_bg, self._hover_bg = idle_bg, hover_bg
-        self._label.configure(text=text)
-        self._paint(idle_bg)
+        self._text = text
+        width = self._font.measure(text) + 2 * self._padx
+        height = int(self.cget("height"))
+        self.configure(width=width)
+        self.coords(self._caption, width / 2, height / 2)
+        self.itemconfigure(self._caption, text=text)
+        self.delete(self._shape)
+        self._shape = rounded_rect(self, 1, 1, width - 1, height - 1, self.RADIUS, fill=idle_bg, outline="")
+        self.tag_lower(self._shape)
 
     def _paint(self, color: str) -> None:
-        self.configure(bg=color)
-        self._label.configure(bg=color)
+        self.itemconfigure(self._shape, fill=color)
 
     def _on_click(self, _event: tk.Event) -> None:
         self._paint(self._hover_bg)
@@ -252,6 +326,11 @@ class EchoIdeApp:
         self.root.geometry("1040x720")
         self.root.minsize(820, 560)
         self.root.configure(bg=Palette.bg)
+        try:
+            self._icon = make_icon(128)  # keep a reference or Tk drops it
+            self.root.iconphoto(True, self._icon)
+        except tk.TclError:
+            pass
 
         family, size = self._pick_font(MONO_FONTS, "Courier", 13 if IS_MAC else 11)
         self._default_code_size = size
@@ -375,13 +454,27 @@ class EchoIdeApp:
         bar = tk.Frame(self.root, bg=Palette.surface)
         bar.pack(side=tk.TOP, fill=tk.X)
         inner = tk.Frame(bar, bg=Palette.surface)
-        inner.pack(fill=tk.X, padx=14, pady=10)
+        inner.pack(fill=tk.X, padx=16, pady=10)
 
         brand = tk.Frame(inner, bg=Palette.surface)
-        brand.pack(side=tk.LEFT, padx=(0, 16))
-        tk.Label(brand, text="◆", bg=Palette.surface, fg=Palette.accent, font=self._ui_bold).pack(side=tk.LEFT)
+        brand.pack(side=tk.LEFT, padx=(0, 18))
+        EchoLogo(brand, 24, bg=Palette.surface, color=Palette.accent_hi).pack(side=tk.LEFT)
         tk.Label(
-            brand, text="Echo", bg=Palette.surface, fg=Palette.text, font=self._ui_bold, padx=6
+            brand,
+            text="Echo",
+            bg=Palette.surface,
+            fg=Palette.text,
+            font=(self._ui[0], self._ui[1] + 4, "bold"),
+            padx=9,
+        ).pack(side=tk.LEFT)
+        tk.Label(
+            brand,
+            text=f"v{__version__}",
+            bg=Palette.surface_hi,
+            fg=Palette.muted,
+            font=self._ui_small,
+            padx=7,
+            pady=1,
         ).pack(side=tk.LEFT)
 
         self.run_button = FlatButton(
@@ -390,28 +483,44 @@ class EchoIdeApp:
             self._toggle_run,
             font=self._ui_bold,
             primary=True,
+            padx=18,
+            pady=7,
             tooltip=f"Run ({MOD_LABEL}R or F5) · Stop ({MOD_LABEL}.)",
         )
         self.run_button.pack(side=tk.LEFT)
+        tk.Frame(inner, bg=Palette.border, width=1, height=22).pack(side=tk.LEFT, padx=14)
         for label, command, key in (
             ("New", self._new, "N"),
             ("Open", self._open, "O"),
             ("Save", self._save, "S"),
         ):
             FlatButton(
-                inner, label, command, font=self._ui, tooltip=f"{label} ({MOD_LABEL}{key})"
-            ).pack(side=tk.LEFT, padx=(8, 0))
-
-        self.file_chip = tk.Label(
-            inner,
-            text="untitled.echo",
-            bg=Palette.surface,
-            fg=Palette.muted,
-            font=self._ui,
-        )
-        self.file_chip.pack(side=tk.RIGHT)
+                inner,
+                label,
+                command,
+                font=self._ui,
+                pady=7,
+                tooltip=f"{label} ({MOD_LABEL}{key})",
+            ).pack(side=tk.LEFT, padx=(0, 6))
 
         tk.Frame(self.root, bg=Palette.border, height=1).pack(side=tk.TOP, fill=tk.X)
+
+        # Tab strip: the open file, with an accent underline and a dot when unsaved.
+        strip = tk.Frame(self.root, bg=Palette.surface)
+        strip.pack(side=tk.TOP, fill=tk.X)
+        tab = tk.Frame(strip, bg=Palette.bg)
+        tab.pack(side=tk.LEFT, padx=(12, 0))
+        self.file_chip = tk.Label(
+            tab,
+            text="untitled.echo",
+            bg=Palette.bg,
+            fg=Palette.text,
+            font=self._ui,
+            padx=14,
+            pady=7,
+        )
+        self.file_chip.pack(side=tk.TOP)
+        tk.Frame(tab, bg=Palette.accent, height=2).pack(side=tk.BOTTOM, fill=tk.X)
 
     def _build_body(self) -> None:
         panes = tk.PanedWindow(
@@ -502,9 +611,15 @@ class EchoIdeApp:
             header, text="OUTPUT", bg=Palette.surface, fg=Palette.muted, font=self._ui_bold
         ).pack(side=tk.LEFT)
         self.status_pill = tk.Label(
-            header, text="● Ready", bg=Palette.surface, fg=Palette.muted, font=self._ui, padx=12
+            header,
+            text="● Ready",
+            bg=Palette.surface_hi,
+            fg=Palette.muted,
+            font=self._ui,
+            padx=10,
+            pady=2,
         )
-        self.status_pill.pack(side=tk.LEFT)
+        self.status_pill.pack(side=tk.LEFT, padx=12)
         FlatButton(
             header,
             "Clear",
@@ -586,7 +701,7 @@ class EchoIdeApp:
         )
         self.status_path.pack(side=tk.LEFT, padx=14, pady=5)
         tk.Label(
-            bar, text=f"Echo {__version__}", bg=Palette.surface, fg=Palette.faint, font=self._ui
+            bar, text="Spaces: 4   UTF-8", bg=Palette.surface, fg=Palette.faint, font=self._ui
         ).pack(side=tk.RIGHT, padx=(0, 14))
         self.status_caret = tk.Label(
             bar, text="Ln 1, Col 1", bg=Palette.surface, fg=Palette.muted, font=self._ui
@@ -836,7 +951,7 @@ class EchoIdeApp:
         name = self.path.name if self.path else "untitled.echo"
         mark = " •" if self._dirty else ""
         self.root.title(f"Echo IDE — {name}{mark}")
-        self.file_chip.configure(text=f"{name}{mark}", fg=Palette.text if self._dirty else Palette.muted)
+        self.file_chip.configure(text=f"{name}{mark}")
         self.status_path.configure(text=str(self.path) if self.path else "untitled.echo")
 
     def _confirm_discard(self) -> bool:

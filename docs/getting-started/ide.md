@@ -24,7 +24,7 @@ The first argument must be the word `ide`. Running `elang ide.echo` executes a f
 
 ## Window layout and editor behavior
 
-- **Toolbar:** **▶ Run** (it turns into a red **■ Stop** while a program runs), **New**, **Open**, and **Save** on the left; the current file name on the right (with a `•` dot when there are unsaved edits). Hover a button to see its shortcut.
+- **Toolbar:** the Echo logo and version badge, then **▶ Run** (it turns into a red **■ Stop** while a program runs), **New**, **Open**, and **Save** on the left; hover a button to see its shortcut. A tab above the editor shows the open file name (with a `•` dot when there are unsaved edits).
 - **Editor pane:**
   - Line numbers in the left gutter, with the active line highlighted.
   - Live syntax highlighting for keywords, types, strings, numbers, comments, builtins, and calls.
