@@ -1,6 +1,6 @@
 # Echo bytecode VM
 
-Status: **3.1.1**. CLI default is `--runtime auto` (native for single-file when `echo_vm` is installed; import graphs and unsupported AST fall back to python). Strict: `--runtime native`. Force walker: `--runtime python`.
+Status: **3.2.0**. CLI default is `--runtime auto` (native for single-file when `echo_vm` is installed; import graphs and unsupported AST fall back to python). Strict: `--runtime native`. Force walker: `--runtime python`.
 
 ## Goal
 

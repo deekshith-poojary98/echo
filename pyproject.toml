@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "echolang"
-version = "3.1.1"
+version = "3.2.0"
 description = "Echo programming language interpreter"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -25,7 +25,7 @@ Repository = "https://github.com/deekshith-poojary98/echo"
 
 [project.optional-dependencies]
 dev = ["pytest>=8.0", "maturin>=1.7", "ruff>=0.8", "markdown>=3.5"]
-native = ["echo-vm==3.1.1"]
+native = ["echo-vm==3.2.0"]
 
 [project.scripts]
 elang = "echo.cli.main:main"

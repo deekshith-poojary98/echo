@@ -78,5 +78,5 @@
   <path d="M1 469h878v21a9 9 0 0 1-9 9H10a9 9 0 0 1-9-9z" fill="#161922"/>
   <text x="16" y="488" fill="#7c8699" class="ui">~/Projects/hello.echo</text>
   <text x="770" y="488" text-anchor="end" fill="#7c8699" class="ui">Ln 6, Col 27</text>
-  <text x="864" y="488" text-anchor="end" fill="#4d5668" class="ui">Echo 3.1.1</text>
+  <text x="864" y="488" text-anchor="end" fill="#4d5668" class="ui">Echo 3.2.0</text>
 </svg>

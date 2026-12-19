@@ -158,7 +158,7 @@ Still stuck? On macOS/Linux, developers sometimes need `~/.local/bin` on PATH â€
 Success looks like:
 
 ```text
-Echo 3.1.1
+Echo 3.2.0
 ```
 
 ---
