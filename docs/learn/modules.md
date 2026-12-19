@@ -18,7 +18,7 @@ Save both files in **the same folder**.
 
 ### `math.echo`
 
-```echo
+```echo file=math.echo
 export fn add(a: int, b: int) -> int {
     return a + b;
 }
@@ -28,7 +28,7 @@ export fn add(a: int, b: int) -> int {
 
 ### `app.echo`
 
-```echo
+```echo file=app.echo
 import add from "math";
 
 say(add(2, 3));
@@ -82,7 +82,3 @@ Relative paths, `std/…` imports, and full rules: [Modules (full)](/getting-sta
 ::: tip Playground note
 The browser playground runs **one** editor buffer. Multi-file modules need the installed `elang` CLI (or a clone with examples).
 :::
-
-## Next
-
-→ [Lesson 9 — Classes](/learn/classes)

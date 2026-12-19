@@ -214,6 +214,7 @@ class SemanticAnalyzer:
         self._enclosing_class: ClassType | None = None
         self._const_values: dict[tuple[int, str], object] = {}
         self._const_shapes: dict[tuple[int, str], object] = {}
+        self._initializing_binding: tuple[str, int] | None = None
 
     def analyze(
         self,
@@ -233,6 +234,7 @@ class SemanticAnalyzer:
         self._enclosing_class = None
         self._const_values = {}
         self._const_shapes = {}
+        self._initializing_binding = None
         if scope is None:
             scope = self.module_scope(program.location)
         try:
@@ -345,7 +347,12 @@ class SemanticAnalyzer:
             self._require_feature("interface", statement.location)
             self._interface_declaration(statement, scope)
         elif isinstance(statement, VariableDeclaration):
-            self._expression(statement.initializer, scope)
+            prev_init = self._initializing_binding
+            self._initializing_binding = (statement.name, statement.location.line)
+            try:
+                self._expression(statement.initializer, scope)
+            finally:
+                self._initializing_binding = prev_init
             self._escape(statement.initializer, scope)
             statement.declared_type = self._resolve_type(statement.declared_type, scope)
             self._check_typed_binding(
@@ -1055,12 +1062,24 @@ class SemanticAnalyzer:
     def _expression(self, expression: Expression, scope: Scope) -> None:
         if isinstance(expression, VariableExpression):
             if scope.resolve(expression.name) is None:
+                init_hint = None
+                if (
+                    self._initializing_binding is not None
+                    and self._initializing_binding[0] == expression.name
+                    and expression.location.line > self._initializing_binding[1]
+                ):
+                    decl_line = self._initializing_binding[1]
+                    init_hint = (
+                        f"'{expression.name}' is still being initialized from line {decl_line}: "
+                        "a line starting with '(' or '[' continues the previous expression. "
+                        f"Add ';' at the end of line {decl_line} to start a new statement."
+                    )
                 hint = did_you_mean(expression.name, scope.known_names())
                 peeled = _peeled_import_hint(expression.name)
                 raise SemanticError(
                     f"Variable '{expression.name}' is not defined",
                     expression.location,
-                    help_text=peeled or hint or "Declare the variable with a type before using it.",
+                    help_text=init_hint or peeled or hint or "Declare the variable with a type before using it.",
                     code="E1002",
                 )
         elif isinstance(expression, BinaryExpression):

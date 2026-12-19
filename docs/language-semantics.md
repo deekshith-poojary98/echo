@@ -10,6 +10,7 @@ Locals may omit the annotation when the initializer is a literal or class constr
 (`x = 5;` means `x: int = 5;`). Function parameters and return types stay annotated.
 `null` and non-literal initializers still require an explicit type.
 Statement-ending `;` is optional when a newline ends the statement, or before `}` / EOF.
+A new line starting with `[` or `(` continues the previous expression as indexing/slicing or a call, so end the preceding statement with `;` before a `[...]` destructuring or parenthesized expression.
 `;` remains legal; the formatter still emits it.
 
 ---
@@ -485,7 +486,7 @@ Unterminated `/*` comments are a lex error.
 
 ## `watch`
 
-```echo
+```echo skip
 watch counter;
 ```
 
@@ -502,7 +503,7 @@ On abort, when the failure happens inside one or more calls, the CLI and
 `elang test` dump a `Stack:` section (newest frame first). Top-level aborts
 add no stack section.
 
-```echo
+```echo error=E2825
 fn boom() {
     fail("x");
 }
@@ -650,4 +651,4 @@ v2.1.9 closes the **2.1.x** series (YAML + LSP stub + std maturity on 2.0 module
 v2.2.0 adds `elang ide`, a Tk desktop editor that runs the buffer in-process (no language change).
 v2.2.1 hardens crash and path safety (oversized ints, recursion, symlink / `removeTree` guards, fmt / switch unescaping).
 v2.2.2 hardens Unicode / I/O / host isolation (`writeFile` encode-first, FIFO/device rejects, surrogate encode path, nested break/continue).
-See [archive/v0.4-stdlib](/archive/v0.4-stdlib) for the historical host cut; current builtins are documented under [Built-in Methods](/standard-library/built-in-methods).
+See [`docs/archive/v0.4-stdlib.md`](https://github.com/deekshith-poojary98/echo/blob/main/docs/archive/v0.4-stdlib.md) for the historical host cut; current builtins are documented under the [Library index](/library/index).

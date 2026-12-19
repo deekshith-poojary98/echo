@@ -1,13 +1,13 @@
 # Roadmap
 
-Public status page for what ships today. The ordered implementation plan lives under Internals → [Priority](/project/priority). This page is not a promise list.
+Public status page for what ships today. Detailed contributor planning notes live in [`docshttps://github.com/deekshith-poojary98/echo/blob/main/docs/project/priority.md.md`](https://github.com/deekshith-poojary98/echo/blob/main/docshttps://github.com/deekshith-poojary98/echo/blob/main/docs/project/priority.md.md). This page is not a promise list.
 
 ## Shipped (do not re-list as “later”)
 
 Already in the language or CLI:
 
 - File modules: `import` / `export` (v0.3); nested / relative paths (**2.0.0**); cycle / resolver diagnostics polish (**2.0.1**); `std/…` install-tree path (**2.0.2**); std peels through `std/re` / `std/time` (**2.0.3**–**2.0.6**); prelude policy / `--require-std` (**2.0.7**; later default); docs / examples / playground (**2.0.8**); series close (**2.0.9**)
-- Learnability polish: diagnostics + REPL + smaller default prelude; think-aloud protocol for lessons 1–4 ([protocol](/project/think-aloud-lessons-1-4))
+- Learnability polish: diagnostics + REPL + smaller default prelude; think-aloud protocol for lessons 1–4 ([`docs/project/think-aloud-lessons-1-4.md`](https://github.com/deekshith-poojary98/echo/blob/main/docs/project/think-aloud-lessons-1-4.md))
 - Learnability Next (**2.3.0**): `elang new`, `a[i] +=`, `if` expr, local inference, optional `;`, `--level 1..4`, profile notes, LSP completion + signature help, `fmt --diff` / `--write` (test DSL still held)
 - Native VM (**3.0.0**): Rust bytecode VM default via `--runtime auto`, modules/classes/`switch`, Host trampoline, optional `echo-vm` wheels (`echolang[native]`)
 - REPL (`elang` with no file), `elang check`, `elang test`, `elang fmt`, `elang lint`, `elang builtins`, `elang std`, `elang lsp`, `elang ide`
@@ -26,7 +26,7 @@ Already in the language or CLI:
 
 ## Next
 
-**1.1.x**, **2.0.x**, and **2.1.x** are complete; **2.2.x** / learnability **2.3.0** shipped; **3.0.0** closes the native VM series (former 3.1 items folded in). Held work (package registry, full LSP-as-product, generics, WASM, …) stays in [Priority](/project/priority) until it is pulled into a series.
+**1.1.x**, **2.0.x**, and **2.1.x** are complete; **2.2.x** / learnability **2.3.0** shipped; **3.0.0** closes the native VM series (former 3.1 items folded in). Held work (package registry, full LSP-as-product, generics, WASM, …) stays in [Priority](https://github.com/deekshith-poojary98/echo/blob/main/docs/project/priority.md) until it is pulled into a series.
 
 ### Breaking changes in 3.0.0
 
@@ -83,7 +83,7 @@ Public message: **2.1 = YAML + LSP stub + std maturity on 2.0 modules.**
 | 2.0.8 | Docs / examples / playground | done |
 | 2.0.9 | Series close | done |
 
-Details: [Priority — 2.0.x / 2.1.x](/project/priority).
+Details: [Priority — 2.0.x / 2.1.x](https://github.com/deekshith-poojary98/echo/blob/main/docs/project/priority.md).
 
 ### Closed — 1.1.x HTTP + polish
 
@@ -100,7 +100,7 @@ Details: [Priority — 2.0.x / 2.1.x](/project/priority).
 | 1.1.8 | CLI builtin inventory polish | implemented (1.1.8) |
 | 1.1.9 | Series close (docs / examples) | implemented (1.1.9) |
 
-Details: [Priority — 1.1.x](/project/priority).
+Details: [Priority — 1.1.x](https://github.com/deekshith-poojary98/echo/blob/main/docs/project/priority.md).
 
 ### Closed — 0.9.x ergonomics / OOP polish
 
@@ -120,7 +120,7 @@ Series complete through **0.9.9**; stable cut is **1.0.0**. Not inheritance, pac
 | 0.9.9 | Thin dates builtins | implemented (0.9.9) |
 | 1.0.0 | Stable release | implemented (1.0.0) |
 
-Details: [Priority — 0.9.x](/project/priority).
+Details: [Priority — 0.9.x](https://github.com/deekshith-poojary98/echo/blob/main/docs/project/priority.md).
 
 ## Held
 
@@ -139,6 +139,6 @@ See [Known Limitations](/errors-diagnostics/known-limitations) and [failure mode
 
 ## See Also
 
-- [Priority](/project/priority)
+- [Priority](https://github.com/deekshith-poojary98/echo/blob/main/docs/project/priority.md)
 - [Known Limitations](/errors-diagnostics/known-limitations)
 - [CLI and Execution Model](/reference/cli-and-execution-model)

@@ -12,8 +12,8 @@ def test_playground_worker_host_policy():
 
 
 def test_playground_ui_includes_url_example():
-    vue = (REPO_ROOT / "docs" / ".vitepress" / "theme" / "Playground.vue").read_text(encoding="utf-8")
-    assert 'id: \'urls\'' in vue or 'id: "urls"' in vue
+    script = (REPO_ROOT / "docs" / "classic" / "playground.js").read_text(encoding="utf-8")
+    assert 'id: "urls"' in script or "id: 'urls'" in script
 
 
 def test_url_helpers_work_when_http_denied():

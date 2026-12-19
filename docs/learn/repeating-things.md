@@ -82,7 +82,7 @@ hi
 
 This never ends (and will hang until stopped):
 
-```echo
+```echo skip
 while true {
     say("loop");
 }
@@ -93,7 +93,3 @@ Use a condition that becomes false, like `i <= 3`, and update `i` inside the loo
 ## Deeper (later)
 
 `break`, `continue`, `foreach`, and `...` (exclusive ranges) are in [Control Flow (full)](/getting-started/control-flow) and [Loops Reference](/reference/loops-reference).
-
-## Next
-
-→ [Lesson 5 — Functions](/learn/functions)

@@ -51,9 +51,11 @@ b: str = 'Echo';
 Triple quotes may span lines and still interpolate:
 
 ```echo
+name: str = "Echo";
 block: str = """
 hello ${name}
 """;
+say(block.trim());
 ```
 
 ### Escapes
@@ -95,7 +97,7 @@ say("{0} scored {points}".format("Ada", { points: 42 }));
 
 ## Common Mistakes
 ### Missing closing brace in interpolation
-```echo
+```echo error=E0002
 say("Hello ${name");
 ```
 
@@ -106,7 +108,7 @@ This is not supported.
 Echo still processes escapes and interpolation tokenization.
 
 ### Named placeholder without a trailing hash
-```echo
+```echo error=E2306
 say("{name}".format("Echo"));  // error — pass { name: "Echo" }
 ```
 
@@ -117,5 +119,5 @@ say("{name}".format("Echo"));  // error — pass { name: "Echo" }
 
 ## See Also
 - [Variables and Types](/getting-started/variables-and-types)
-- [Built-in Methods](/standard-library/built-in-methods)
+- [Library index](/library/index)
 - [Known Limitations](/errors-diagnostics/known-limitations)

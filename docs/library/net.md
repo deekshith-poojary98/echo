@@ -27,12 +27,12 @@ Also documents: `httpPost`.
 
 **Example:**
 
-```echo
+```echo check
+import httpGet from "std/http";
 import httpPost from "std/http";
 resp: hash = httpGet("https://example.com/", { Accept: "application/json" });
 say(resp["status"]);
 created: hash = httpPost("https://example.com/items", "hello", { "Content-Type": "text/plain" });
-import httpGet from "std/http";
 ```
 
 **See also:** [`httpPost`](#httpPost)
@@ -58,7 +58,7 @@ Also documents: `httpPostOr`.
 
 **Example:**
 
-```echo
+```echo check
 import httpGetOr from "std/http";
 resp: dynamic = httpGetOr("https://example.com/", { status: 0, body: "", headers: {} });
 ```
@@ -86,7 +86,7 @@ Also documents: `httpRedirect`.
 
 **Example:**
 
-```echo
+```echo check
 import httpOk from "std/http";
 import httpGetOr from "std/http";
 resp: dynamic = httpGetOr("https://example.com/", { status: 0, body: "", headers: {} });

@@ -112,7 +112,7 @@ Each item is checked against the declared loop variable type at runtime. A range
 
 ### Using the wrong loop variable type in `for` — E1008
 
-```echo
+```echo error=E1008
 for i: str in 0..10 {
     say(i);
 }
@@ -120,7 +120,7 @@ for i: str in 0..10 {
 
 ### Using `break` outside a loop — E1004
 
-```echo
+```echo error=E1004
 break;
 ```
 

@@ -22,15 +22,6 @@ updates:
       rust-deps:
         patterns: ["*"]
 
-  # Documentation site (VitePress)
-  - package-ecosystem: npm
-    directory: "/docs"
-    schedule:
-      interval: weekly
-    groups:
-      docs-deps:
-        patterns: ["*"]
-
   # VS Code / Cursor extension
   - package-ecosystem: npm
     directory: "/echo-syntax-highlighter"

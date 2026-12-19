@@ -98,7 +98,7 @@ say(twice(4));
 
 This fails:
 
-```echo
+```echo error=E1009
 fn f() {
     return;
 }
@@ -115,7 +115,3 @@ fn f() -> void {
 ## Deeper (later)
 
 Reading and changing names from outside a function (`use` / `use mut`), lambdas, and advanced shapes are in [Functions (full)](/getting-started/functions) and [Scope, use, and watch](/core-concepts/scope-use-watch). You do not need them yet.
-
-## Next
-
-→ [Lesson 6 — Lists and hashes](/learn/lists-and-hashes)

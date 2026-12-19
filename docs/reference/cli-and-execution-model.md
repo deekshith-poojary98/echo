@@ -44,7 +44,7 @@ Other platforms build `echo-vm` from source and need a Rust toolchain. `echolang
 
 `elang program.echo` parses and analyzes the whole program before the first line executes. Every static error that `elang check` reports below also stops a normal run, so nothing before the faulty line runs: no output, file writes, or other side effects. For example, this program prints nothing and reports **E2715**, because the constant index is out of range:
 
-```echo
+```echo error=E2715
 say("first line")
 xs: list = [1]
 say(xs[3])
@@ -143,7 +143,7 @@ elang ide
 elang ide hello.echo
 ```
 
-Opens a small Tk window: editor with line numbers and syntax highlighting, **Run**, output pane, Open/Save. Runs the buffer in-process (no save required for programs without `import`). Needs Tkinter (usual on macOS/Windows Python installers; on Homebrew: `brew install python-tk@3.13`, matching your Python version). Interactive `ask` / `readLine` are limited in v1 — prefer non-interactive programs. First argv token must be the word `ide`; `elang ide.echo` still runs that file.
+Opens a small Tk window: editor with line numbers and syntax highlighting, **Run**, output pane, Open/Save. Runs the buffer in-process (no save required for programs without `import`). Needs Tkinter (usual on macOS/Windows Python installers; on Homebrew: `brew install python-tk@3.13`, matching your Python version). Interactive `ask` / `readLine` are limited in v1 — prefer non-interactive programs. First argv token must be the word `ide`; `elang ide.echo` still runs that file. Full shortcuts and troubleshooting: [Echo IDE](/getting-started/ide).
 
 ### List install-tree std modules
 
@@ -346,7 +346,7 @@ Unused parameters are `unused-local`. `unused-export` and `redundant-parens` are
 
 - The file passed to the CLI is the entry module when it contains `import`.
 - Errors are reported by category: syntax, semantic, name, type, argument, index, mutation, or execution.
-- The [browser playground](/playground) uses a restricted `Host`: `allow_files=False`, `allow_run=False`, `allow_http=False`, and an empty environment. Denied builtins abort with **E2801**. The CLI defaults to allowing those operations. Details: [Host builtins](/standard-library/built-in-methods#host).
+- The [browser playground](/playground) uses a restricted `Host`: `allow_files=False`, `allow_run=False`, `allow_http=False`, and an empty environment. Denied builtins abort with **E2801**. The CLI defaults to allowing those operations. Details: [Files and OS](/library/fs-os) and [HTTP and URL](/library/net).
 
 ## See Also
 

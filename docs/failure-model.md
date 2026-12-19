@@ -6,7 +6,7 @@ This is a **design contract** for how Echo fails — not a beginner lesson. Lear
 
 > **Status:** Frozen. `*Or` twins shipped in v0.5.3.
 > **Rule:** Abort by default. Recovery is inquiry and `*Or` twins — not `try` / `catch`.
-> **Background:** [v0.4 language vs stdlib](/archive/v0.4-language-vs-stdlib) section 8
+> **Background:** [`docs/archive/v0.4-language-vs-stdlib.md`](https://github.com/deekshith-poojary98/echo/blob/main/docs/archive/v0.4-language-vs-stdlib.md) section 8
 
 How Echo fails. This page does not add grammar.
 `try` / `catch`, `Result` / `Option`, and `?` stay held.
@@ -142,8 +142,8 @@ Do **not** change `readFile` to return a hash or `null` on failure. The aborting
 
 ## See also
 
-- [v0.4 language vs stdlib](/archive/v0.4-language-vs-stdlib) (historical)
-- [v0.4 standard library](/archive/v0.4-stdlib) (historical)
+- [v0.4 language vs stdlib](https://github.com/deekshith-poojary98/echo/blob/main/docs/archive/v0.4-language-vs-stdlib.md) (historical)
+- [v0.4 standard library](https://github.com/deekshith-poojary98/echo/blob/main/docs/archive/v0.4-stdlib.md) (historical)
 - [Language semantics](/language-semantics)
 - [Known limitations](/errors-diagnostics/known-limitations)
-- [Priority](/project/priority)
+- [Roadmap](/project/roadmap)
