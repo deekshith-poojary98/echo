@@ -420,7 +420,7 @@ class Explorer(tk.Frame):
             # Indent guides: one faint line per open ancestor, through the chevron column.
             for level in range(depth):
                 gx = 10 + level * self.INDENT_PX + 5
-                canvas.create_line(gx, y, gx, y + self.ROW, fill="#313a4e")
+                canvas.create_line(gx, y, gx, y + self.ROW, fill="#4a556d")
             if is_dir:
                 self._chevron(x + 5, mid, path in self._expanded)
                 self._folder_icon(x + 16, mid, path in self._expanded)
