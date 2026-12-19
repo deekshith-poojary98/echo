@@ -119,6 +119,8 @@ _LIST_METHODS = frozenset({
     "type", "default", "trace", "indexOf",
 })
 _LIST_RESIZING_METHODS = frozenset({"push", "insertAt", "merge", "pull", "removeValue", "empty"})
+# Methods that keep a reference to an argument (merge only copies the elements).
+_STORING_METHODS = frozenset({"push", "insertAt", "ensure"})
 _HASH_METHODS = frozenset({
     "length", "keys", "values", "pairs", "clone", "merge", "wipe", "take",
     "take_last", "ensure", "has", "filter", "mapValues", "asString", "type",
@@ -343,6 +345,7 @@ class SemanticAnalyzer:
             self._interface_declaration(statement, scope)
         elif isinstance(statement, VariableDeclaration):
             self._expression(statement.initializer, scope)
+            self._escape(statement.initializer, scope)
             statement.declared_type = self._resolve_type(statement.declared_type, scope)
             self._check_typed_binding(
                 statement.initializer,
@@ -370,10 +373,12 @@ class SemanticAnalyzer:
             self._define_pattern(statement.pattern, scope, const=statement.const, location=statement.location)
         elif isinstance(statement, DestructureAssignment):
             self._expression(statement.value, scope)
+            self._escape(statement.value, scope)
             self._assign_pattern(statement.pattern, scope, statement)
             self._check_pattern_against_value(statement.pattern, statement.value, statement.location, scope)
         elif isinstance(statement, AssignmentStatement):
             self._expression(statement.value, scope)
+            self._escape(statement.value, scope)
             existing = scope.resolve(statement.name)
             if existing is None:
                 inferred = self._infer_declaration_type(statement.value, scope)
@@ -425,6 +430,7 @@ class SemanticAnalyzer:
             for index in statement.indices:
                 self._expression(index, scope)
             self._expression(statement.value, scope)
+            self._escape(statement.value, scope)
         elif isinstance(statement, IndexCompoundAssignment):
             self._require_variable(statement.name, statement, scope)
             self._require_not_const_mutation(statement.name, statement, scope)
@@ -437,6 +443,7 @@ class SemanticAnalyzer:
         elif isinstance(statement, MemberAssignment):
             self._expression(statement.object, scope)
             self._expression(statement.value, scope)
+            self._escape(statement.value, scope)
             if isinstance(statement.object, VariableExpression):
                 self._require_not_const_mutation(statement.object.name, statement, scope)
                 self._require_outer_mut(statement.object.name, statement, scope)
@@ -509,6 +516,7 @@ class SemanticAnalyzer:
                 )
             if statement.value is not None:
                 self._expression(statement.value, scope)
+                self._escape(statement.value, scope)
                 if self._return_types:
                     self._check_typed_binding(
                         statement.value,
@@ -1015,6 +1023,7 @@ class SemanticAnalyzer:
             if inline:
                 assert isinstance(body, Expression)
                 self._expression(body, function_scope)
+                self._escape(body, function_scope)
                 self._check_typed_binding(body, return_type, function_scope, location, "return value")
             else:
                 assert isinstance(body, list)
@@ -1234,6 +1243,7 @@ class SemanticAnalyzer:
                         code="E3208",
                     )
                 self._expression(field_value, scope)
+                self._escape(field_value, scope)
                 self._check_typed_binding(
                     field_value,
                     class_type.fields[field_name],
@@ -1281,10 +1291,12 @@ class SemanticAnalyzer:
             self._require_feature("list", expression.location)
             for element in expression.elements:
                 self._expression(element, scope)
+                self._escape(element, scope)
         elif isinstance(expression, HashLiteral):
             self._require_feature("hash", expression.location)
             for pair in expression.pairs:
                 self._expression(pair.value, scope)
+                self._escape(pair.value, scope)
         elif isinstance(expression, StringInterpolation):
             for part in expression.parts:
                 self._expression(part, scope)
@@ -1865,6 +1877,7 @@ class SemanticAnalyzer:
     def _assign_pattern(self, pattern: Pattern, scope: Scope, statement: Statement) -> None:
         for name_pattern in iter_name_patterns(pattern):
             self._require_assignable(name_pattern.name, statement, scope)
+            self._forget_constant(scope, name_pattern.name)
 
     def _check_pattern_against_value(
         self,
@@ -2667,9 +2680,48 @@ class SemanticAnalyzer:
         if isinstance(shape, tuple) and shape[0] == "list":
             del self._const_shapes[key]
 
+    def _escape(self, expression: Expression, scope: Scope) -> None:
+        """Drop tracked list/hash shapes for collections that `expression` may alias.
+
+        Collections are shared by reference, so once a tracked variable is stored
+        somewhere else (another name, a list, a hash, a field, a return value) it can be
+        resized through that other reference and its remembered shape is stale.
+        """
+        if isinstance(expression, VariableExpression):
+            owner = self._binding_scope(scope, expression.name)
+            if owner is None or owner.symbols[expression.name].const:
+                return
+            key = (id(owner), expression.name)
+            shape = self._const_shapes.get(key)
+            if isinstance(shape, tuple) and shape[0] in {"list", "hash"}:
+                del self._const_shapes[key]
+        elif isinstance(expression, IfExpression):
+            self._escape(expression.then_branch, scope)
+            self._escape(expression.else_branch, scope)
+        elif isinstance(expression, BinaryExpression):
+            if expression.operator.type in {TokenType.AND_AND, TokenType.OR_OR}:
+                self._escape(expression.left, scope)
+                self._escape(expression.right, scope)
+        elif isinstance(expression, ListLiteral):
+            for element in expression.elements:
+                self._escape(element, scope)
+        elif isinstance(expression, HashLiteral):
+            for pair in expression.pairs:
+                self._escape(pair.value, scope)
+        elif isinstance(expression, ClassConstruction):
+            for _, value in expression.fields:
+                self._escape(value, scope)
+
     def _forget_call_list_lengths(self, call: CallExpression, scope: Scope) -> None:
         # Arguments are evaluated before the call can change the list.
         callee = call.callee
+        # A mutating builtin can store its arguments inside the receiver (`xs.push(ys)`).
+        stores = (isinstance(callee, MemberExpression) and callee.name in _STORING_METHODS) or (
+            isinstance(callee, VariableExpression) and callee.name in _STORING_METHODS
+        )
+        if stores:
+            for argument in call.arguments:
+                self._escape(argument.value, scope)
         if isinstance(callee, MemberExpression):
             if callee.name in _LIST_RESIZING_METHODS:
                 self._forget_list_length(scope, callee.object)

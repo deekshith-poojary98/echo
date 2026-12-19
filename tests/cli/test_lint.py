@@ -78,7 +78,7 @@ def test_lint_no_path_prints_help_and_fails():
     code, output = _run_main(["lint"])
     assert code == 2
     assert "usage" in output.lower()
-    assert "echo lint" in output
+    assert "elang lint" in output
 
 
 def test_lint_symlink_loop_is_echo_error_not_python(tmp_path):

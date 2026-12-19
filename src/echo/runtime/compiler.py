@@ -447,7 +447,8 @@ class BytecodeCompiler:
 
     def _register_unchecked_entry(self, index: int, declaration: FunctionDeclaration) -> None:
         params = declaration.parameters
-        if any(p.default is not None or p.variadic or p.pattern is not None for p in params):
+        # A const parameter freezes its argument in the prologue, so it cannot be skipped.
+        if any(p.default is not None or p.variadic or p.pattern is not None or p.const for p in params):
             return
         if not any(p.type is not None and p.name != "this" for p in params):
             return
@@ -569,7 +570,13 @@ class BytecodeCompiler:
     # -- destructuring -------------------------------------------------------
 
     def _compile_unpack(
-        self, pattern: Pattern, locals_map: dict[str, int], line: int, *, declare: bool
+        self,
+        pattern: Pattern,
+        locals_map: dict[str, int],
+        line: int,
+        *,
+        declare: bool,
+        const: bool = False,
     ) -> None:
         """Bind `pattern` from the value on top of the stack (consumed)."""
         if isinstance(pattern, NamePattern):
@@ -579,6 +586,8 @@ class BytecodeCompiler:
                 self._emit_assign_check(
                     pattern.name, self._var_type(pattern.name, locals_map), line, None, locals_map
                 )
+            if const:
+                self.chunk.emit(Op.FREEZE, line)
             self._emit_store_var(pattern.name, locals_map, line, declare=declare)
             if declare:
                 self._record_var_type(pattern.name, pattern.declared_type, locals_map)
@@ -601,7 +610,7 @@ class BytecodeCompiler:
                 self.chunk.emit(Op.LOAD_CONST, line)
                 self.chunk.emit_u32(self.chunk.add_const(index))
                 self.chunk.emit(Op.INDEX_GET, line)
-                self._compile_unpack(element, locals_map, line, declare=declare)
+                self._compile_unpack(element, locals_map, line, declare=declare, const=const)
             if rest is not None:
                 self.chunk.emit(Op.LOAD_LOCAL, line)
                 self.chunk.emit_u16(tmp)
@@ -625,6 +634,8 @@ class BytecodeCompiler:
                     )
                 self.chunk.emit(Op.LOAD_LOCAL, line)
                 self.chunk.emit_u16(tmp)
+                if const:
+                    self.chunk.emit(Op.FREEZE, line)
                 self._emit_store_var(rest.name, locals_map, line, declare=declare)
             return
         if isinstance(pattern, HashPattern):
@@ -644,7 +655,7 @@ class BytecodeCompiler:
                 self.chunk.emit_u16(tmp)
                 self.chunk.emit(Op.GET_KEY, line)
                 self.chunk.emit_u32(self.chunk.add_const(name_pattern.source_key()))
-                self._compile_unpack(name_pattern, locals_map, line, declare=declare)
+                self._compile_unpack(name_pattern, locals_map, line, declare=declare, const=const)
             return
         raise NativeCompileError(
             f"unsupported destructuring pattern: {type(pattern).__name__}",
@@ -874,6 +885,8 @@ class BytecodeCompiler:
         self._emit_assign_check(
             declaration.name, declaration.declared_type, line, declaration.initializer, locals_map
         )
+        if declaration.const:
+            self.chunk.emit(Op.FREEZE, line)
         mangled_idx = self.chunk.add_const(export_global(self._module_key, declaration.name))
         if declaration.name not in self._global_bindings:
             self._global_bindings.add(declaration.name)
@@ -1045,6 +1058,7 @@ class BytecodeCompiler:
                     locals_map,
                     _CALL_SITE,
                 )
+                self._emit_freeze_param(index, param, locals_map)
                 continue
             label = "destructuring parameter" if param.pattern is not None else f"'{param.name}'"
             self._emit_type_check(
@@ -1058,6 +1072,17 @@ class BytecodeCompiler:
                 self.chunk.emit(Op.LOAD_LOCAL, _CALL_SITE)
                 self.chunk.emit_u16(index)
                 self._compile_unpack(param.pattern, locals_map, _CALL_SITE, declare=True)
+            else:
+                self._emit_freeze_param(index, param, locals_map)
+
+    def _emit_freeze_param(self, slot: int, param: Parameter, locals_map: dict[str, int]) -> None:
+        """A `const` parameter freezes the list/hash/instance it was handed."""
+        if not param.const:
+            return
+        self.chunk.emit(Op.LOAD_LOCAL, _CALL_SITE)
+        self.chunk.emit_u16(slot)
+        self.chunk.emit(Op.FREEZE, _CALL_SITE)
+        self.chunk.emit(Op.POP, _CALL_SITE)
 
     def _local(self, locals_map: dict[str, int], name: str) -> int:
         if name not in locals_map:
@@ -1075,6 +1100,8 @@ class BytecodeCompiler:
             self._emit_assign_check(
                 statement.name, statement.declared_type, line, statement.initializer, locals_map
             )
+            if statement.const:
+                self.chunk.emit(Op.FREEZE, line)
             self._emit_store_var(statement.name, locals_map, line, declare=True)
             self._record_var_type(statement.name, statement.declared_type, locals_map)
             class_name = None
@@ -1112,7 +1139,13 @@ class BytecodeCompiler:
             declare = isinstance(statement, DestructureDeclaration)
             value = statement.initializer if declare else statement.value
             self._compile_expression(value, locals_map)
-            self._compile_unpack(statement.pattern, locals_map, line, declare=declare)
+            self._compile_unpack(
+                statement.pattern,
+                locals_map,
+                line,
+                declare=declare,
+                const=declare and statement.const,
+            )
             return
         if isinstance(statement, UseStatement):
             return

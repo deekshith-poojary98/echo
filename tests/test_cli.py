@@ -577,7 +577,7 @@ def test_echo_test_no_path_prints_help_and_fails():
     assert code == 2
     output = stdout.getvalue()
     assert "usage" in output.lower()
-    assert "echo test" in output
+    assert "elang test" in output
 
 
 def test_echo_test_missing_file_fails_clearly(tmp_path):

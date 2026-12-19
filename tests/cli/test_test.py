@@ -208,7 +208,7 @@ def test_echo_test_no_path_prints_help_and_fails():
     code, output = _run_main(["test"])
     assert code == 2
     assert "usage" in output.lower()
-    assert "echo test" in output
+    assert "elang test" in output
     assert "passed" not in output
 
 

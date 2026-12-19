@@ -14,6 +14,17 @@ from echo.lsp.signature_help import signature_help_at
 from echo.runtime.host import Host
 
 
+class InvalidParams(Exception):
+    """Request parameters have the wrong shape or types (JSON-RPC -32602)."""
+
+
+class _Skip:
+    """Marker for a frame that was answered or ignored; the server keeps running."""
+
+
+_SKIP = _Skip()
+
+
 @dataclass
 class LspServer:
     """Minimal stdio JSON-RPC language server (initialize, diagnostics, hover)."""
@@ -30,11 +41,14 @@ class LspServer:
             message = self._read_message()
             if message is None:
                 return self._exit_code
-            self._dispatch(message)
+            if isinstance(message, _Skip):
+                continue
+            self._handle(message)
             if message.get("method") == "exit":
                 return self._exit_code
 
-    def _read_message(self) -> dict | None:
+    def _read_message(self) -> dict | _Skip | None:
+        """Read one framed message; None means the input stream ended."""
         headers: dict[str, str] = {}
         while True:
             line = self.stdin.readline()
@@ -46,13 +60,52 @@ class LspServer:
             if ":" in text:
                 key, value = text.split(":", 1)
                 headers[key.strip().lower()] = value.strip()
-        length = int(headers.get("content-length", "0"))
+        try:
+            length = int(headers.get("content-length", "0"))
+        except ValueError:
+            length = 0
         if length <= 0:
-            return None
+            # A header block without a usable Content-Length is a bad frame, not end of input.
+            self._log("ignoring message without a valid Content-Length header")
+            return _SKIP
         body = self.stdin.read(length)
         if not body:
             return None
-        return json.loads(body.decode("utf-8"))
+        try:
+            message = json.loads(body.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as error:
+            self._write_error(None, -32700, f"Parse error: {error}")
+            return _SKIP
+        if not isinstance(message, dict):
+            self._write_error(None, -32600, "Invalid Request: expected a JSON object")
+            return _SKIP
+        return message
+
+    @staticmethod
+    def _log(text: str) -> None:
+        print(f"echo-lsp: {text}", file=sys.stderr, flush=True)
+
+    def _write_error(self, request_id: object, code: int, message: str) -> None:
+        self._write_message(
+            {"jsonrpc": "2.0", "id": request_id, "error": {"code": code, "message": message}}
+        )
+
+    def _handle(self, message: dict) -> None:
+        """Dispatch one message; a failing handler must never take the server down."""
+        request_id = message.get("id")
+        try:
+            self._dispatch(message)
+        except InvalidParams as error:
+            self._fail(request_id, message, -32602, f"Invalid params: {error}")
+        except Exception as error:  # noqa: BLE001 - keep the editor session alive
+            self._fail(request_id, message, -32603, f"Internal error: {type(error).__name__}: {error}")
+
+    def _fail(self, request_id: object, message: dict, code: int, text: str) -> None:
+        method = message.get("method")
+        if request_id is not None:
+            self._write_error(request_id, code, text)
+        else:
+            self._log(f"{method}: {text}")
 
     def _write_message(self, payload: dict) -> None:
         raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")
@@ -70,6 +123,8 @@ class LspServer:
         method = message.get("method")
         request_id = message.get("id")
         params = message.get("params") or {}
+        if not isinstance(params, dict):
+            raise InvalidParams("params must be an object")
 
         if method == "initialize":
             self._reply(
@@ -125,13 +180,7 @@ class LspServer:
             self._signature_help(request_id, params)
             return
         if request_id is not None:
-            self._write_message(
-                {
-                    "jsonrpc": "2.0",
-                    "id": request_id,
-                    "error": {"code": -32601, "message": f"Method not found: {method}"},
-                }
-            )
+            self._write_error(request_id, -32601, f"Method not found: {method}")
 
     def _publish(self, uri: str, text: str) -> None:
         diagnostics = collect_diagnostics(uri, text, host=self.host)
@@ -141,83 +190,108 @@ class LspServer:
         )
 
     def _did_open(self, params: dict) -> None:
-        doc = params.get("textDocument") or {}
-        uri = doc.get("uri") or ""
-        text = doc.get("text") or ""
+        uri = _document_uri(params)
+        text = (params.get("textDocument") or {}).get("text") or ""
+        if not isinstance(text, str):
+            raise InvalidParams("textDocument.text must be a string")
         self.documents[uri] = text
         self._publish(uri, text)
 
     def _did_change(self, params: dict) -> None:
-        doc = params.get("textDocument") or {}
-        uri = doc.get("uri") or ""
+        uri = _document_uri(params)
         changes = params.get("contentChanges") or []
+        if not isinstance(changes, list):
+            raise InvalidParams("contentChanges must be a list")
         if not changes:
             return
         # Full document sync only.
-        text = changes[-1].get("text")
+        last = changes[-1]
+        if not isinstance(last, dict):
+            raise InvalidParams("contentChanges entries must be objects")
+        text = last.get("text")
         if text is None:
             return
+        if not isinstance(text, str):
+            raise InvalidParams("contentChanges text must be a string")
         self.documents[uri] = text
         self._publish(uri, text)
 
     def _did_close(self, params: dict) -> None:
-        doc = params.get("textDocument") or {}
-        uri = doc.get("uri") or ""
+        uri = _document_uri(params)
         self.documents.pop(uri, None)
         self._notify("textDocument/publishDiagnostics", {"uri": uri, "diagnostics": []})
 
     def _hover(self, request_id: object, params: dict) -> None:
-        doc = params.get("textDocument") or {}
-        uri = doc.get("uri") or ""
-        position = params.get("position") or {}
+        uri = _document_uri(params)
+        line, character = _position(params)
         text = self.documents.get(uri, "")
         result = hover_at(
             uri,
             text,
-            int(position.get("line", 0)),
-            int(position.get("character", 0)),
+            line,
+            character,
         )
         self._reply(request_id, result)
 
     def _definition(self, request_id: object, params: dict) -> None:
-        doc = params.get("textDocument") or {}
-        uri = doc.get("uri") or ""
-        position = params.get("position") or {}
+        uri = _document_uri(params)
+        line, character = _position(params)
         text = self.documents.get(uri, "")
         result = definition_at(
             uri,
             text,
-            int(position.get("line", 0)),
-            int(position.get("character", 0)),
+            line,
+            character,
         )
         self._reply(request_id, result)
 
     def _completion(self, request_id: object, params: dict) -> None:
-        doc = params.get("textDocument") or {}
-        uri = doc.get("uri") or ""
-        position = params.get("position") or {}
+        uri = _document_uri(params)
+        line, character = _position(params)
         text = self.documents.get(uri, "")
         result = completions_at(
             uri,
             text,
-            int(position.get("line", 0)),
-            int(position.get("character", 0)),
+            line,
+            character,
             host=self.host,
         )
         self._reply(request_id, result)
 
     def _signature_help(self, request_id: object, params: dict) -> None:
-        doc = params.get("textDocument") or {}
-        uri = doc.get("uri") or ""
-        position = params.get("position") or {}
+        uri = _document_uri(params)
+        line, character = _position(params)
         text = self.documents.get(uri, "")
         result = signature_help_at(
             uri,
             text,
-            int(position.get("line", 0)),
-            int(position.get("character", 0)),
+            line,
+            character,
         )
         self._reply(request_id, result)
+
+
+def _document_uri(params: dict) -> str:
+    doc = params.get("textDocument") or {}
+    if not isinstance(doc, dict):
+        raise InvalidParams("textDocument must be an object")
+    uri = doc.get("uri") or ""
+    if not isinstance(uri, str):
+        raise InvalidParams("textDocument.uri must be a string")
+    return uri
+
+
+def _position(params: dict) -> tuple[int, int]:
+    position = params.get("position") or {}
+    if not isinstance(position, dict):
+        raise InvalidParams("position must be an object")
+    values = []
+    for key in ("line", "character"):
+        value = position.get(key, 0)
+        if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+            raise InvalidParams(f"position.{key} must be a non-negative integer")
+        values.append(value)
+    return values[0], values[1]
 
 
 def run_stdio(

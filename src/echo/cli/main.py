@@ -621,7 +621,7 @@ def _repl_source_incomplete(source: str) -> bool:
 
 def _main_check(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(
-        prog="echo check",
+        prog="elang check",
         description=(
             "Analyze Echo source files without running them. "
             "Reports parse and static semantic errors, including literal type errors, "
@@ -651,7 +651,7 @@ def _main_check(argv: list[str]) -> int:
 
 def _main_builtins(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(
-        prog="echo builtins",
+        prog="elang builtins",
         description="List Echo prelude builtin names",
     )
     parser.add_argument(
@@ -674,7 +674,7 @@ def _main_builtins(argv: list[str]) -> int:
 
 def _main_std(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(
-        prog="echo std",
+        prog="elang std",
         description="List install-tree std/… modules (pairs with echo builtins)",
     )
     parser.add_argument(
@@ -718,7 +718,7 @@ def _main_std(argv: list[str]) -> int:
 
 def _main_lsp(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(
-        prog="echo lsp",
+        prog="elang lsp",
         description="Thin Echo language server over stdio (diagnostics + builtin hover)",
     )
     _add_prelude_policy_args(parser)
@@ -731,7 +731,7 @@ def _main_lsp(argv: list[str]) -> int:
 
 def _main_new(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(
-        prog="echo new",
+        prog="elang new",
         description="Create a new Echo project (main.echo, main_test.echo, README)",
     )
     parser.add_argument(
@@ -759,7 +759,7 @@ def _main_new(argv: list[str]) -> int:
 
 def _main_ide(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(
-        prog="echo ide",
+        prog="elang ide",
         description="Open the Echo desktop editor (edit, Run, output)",
     )
     parser.add_argument(
@@ -831,7 +831,7 @@ def _collect_echo_files(source_path: str, plain: bool) -> list[Path] | int:
 
 
 def _main_fmt(argv: list[str]) -> int:
-    parser = argparse.ArgumentParser(prog="echo fmt", description="Format Echo source files")
+    parser = argparse.ArgumentParser(prog="elang fmt", description="Format Echo source files")
     parser.add_argument("paths", nargs="*", help="Files or directories of .echo sources")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument(
@@ -885,7 +885,7 @@ def lint_file(source_path: str, *, plain: bool = False) -> tuple[int, list[LintF
 
 
 def _main_lint(argv: list[str]) -> int:
-    parser = argparse.ArgumentParser(prog="echo lint", description="Lint Echo source files for style and convention")
+    parser = argparse.ArgumentParser(prog="elang lint", description="Lint Echo source files for style and convention")
     parser.add_argument("paths", nargs="*", help="Files or directories of .echo sources")
     parser.add_argument("--plain", action="store_true", help="Disable Rich styling and use plain text output")
     args = parser.parse_args(argv)
@@ -907,7 +907,7 @@ def _main_lint(argv: list[str]) -> int:
 
 
 def _main_test(argv: list[str]) -> int:
-    parser = argparse.ArgumentParser(prog="echo test", description="Run Echo tests")
+    parser = argparse.ArgumentParser(prog="elang test", description="Run Echo tests")
     parser.add_argument("paths", nargs="*", help="Test files or directories of *_test.echo files")
     parser.add_argument(
         "-run",

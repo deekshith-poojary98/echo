@@ -28,7 +28,6 @@ dev = ["pytest>=8.0", "maturin>=1.7", "ruff>=0.8"]
 native = ["echo-vm==3.1.1"]
 
 [project.scripts]
-echo = "echo.cli.main:main"
 elang = "echo.cli.main:main"
 echolang = "echo.cli.main:main"
 

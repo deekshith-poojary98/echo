@@ -127,7 +127,7 @@ def test_fmt_no_path_prints_help_and_fails():
     code, output = _run_main(["fmt"])
     assert code == 2
     assert "usage" in output.lower()
-    assert "echo fmt" in output
+    assert "elang fmt" in output
 
 
 def test_fmt_diff_prints_unified_diff_and_does_not_write(tmp_path):

@@ -216,6 +216,9 @@ class CallFrame:
     call_site: SourceLocation | None
 
 
+# `reverse` also works on strings, so it resolves its own receiver.
+_STANDALONE_MUTATORS = MUTATING_METHODS - {"reverse"}
+
 class Interpreter:
     def __init__(self, host: Host | None = None, test_session: TestSession | None = None) -> None:
         self.host = host or Host()
@@ -1337,6 +1340,11 @@ class Interpreter:
             collection = require_list(target if target is not None else _nth(args, 0, method, location), method, location)
             value = _nth(args, 0 if target is not None else 1, method, location)
             return find(collection, value, echo_equal)
+        if method in _STANDALONE_MUTATORS:
+            # Standalone form: `push(xs, 9)` passes the collection as the first argument.
+            if target is None:
+                target = _first(args, method, location)
+                args = args[1:]
         if method == "push":
             return push(require_list(target, method, location), _first(args, method, location))
         if method == "empty":

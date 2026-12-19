@@ -119,7 +119,7 @@ def test_check_no_path_prints_help_and_fails():
     code, output = _run_main(["check"])
     assert code == 2
     assert "usage" in output.lower()
-    assert "echo check" in output
+    assert "elang check" in output
 
 
 def test_check_dot_echo_still_runs_the_file(tmp_path):
