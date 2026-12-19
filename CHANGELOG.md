@@ -47,6 +47,7 @@ Echo IDE:
 - `ask()` / `readLine()` no longer hang the IDE on "Running…". Output streams into the OUTPUT pane as it is produced, and an input line sits under the output while a program runs (Enter sends a line, Ctrl+D ends input).
 - Programs run in a separate process: **Run** becomes **Stop** (`Cmd/Ctrl+.`, `Shift+F5`) and ends infinite loops or programs waiting on input, the status shows a live timer, and saved files run with their own folder as the working directory.
 - Modern look: Echo logo (the docs-site bars mark) and version badge in the toolbar, rounded buttons, a file tab with an unsaved dot, a pill status badge, and the Echo icon as the window icon.
+- File explorer: **Open Folder…** (`Cmd/Ctrl+Shift+O`, or `elang ide <folder>`) adds a sidebar tree; click files to open them, **+** creates a file, **↻** rescans, `Cmd/Ctrl+B` toggles it.
 - Failed runs highlight the error line in the editor (red gutter dot), and diagnostic `file:line:column` locations in the output are clickable.
 - Editor: four-space indentation matching `elang fmt`, block indent/outdent (Tab / Shift+Tab), smart Backspace, `}` auto-outdent, Enter between braces, Toggle Comment (`Cmd/Ctrl+/`), Go to Line (`Cmd/Ctrl+L`), zoom (`Cmd/Ctrl+=`, `-`, `0`), Clear Output (`Cmd/Ctrl+K`), Edit/View menus and toolbar tooltips with shortcuts.
 

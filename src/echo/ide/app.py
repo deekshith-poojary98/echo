@@ -18,6 +18,7 @@ from tkinter import filedialog, font as tkfont, messagebox, simpledialog, ttk
 import echo
 from echo import __version__
 from echo.frontend.tokens import KEYWORDS, TYPE_NAMES
+from echo.ide.files import MAX_OPEN_BYTES, is_inside, list_directory, new_file_path
 from echo.runtime.builtins import builtin_names
 
 STARTER = 'say("Hello, Echo!");\n'
@@ -255,6 +256,218 @@ class Tooltip:
             self._window = None
 
 
+class Explorer(tk.Frame):
+    """Folder tree in the sidebar. Click a file to open it, a folder to expand it."""
+
+    CLOSED, OPENED, FILE = "▸  ", "▾  ", "    "
+    _LOADING = "::loading"
+
+    def __init__(self, master: tk.Misc, app: EchoIdeApp) -> None:
+        super().__init__(master, bg=Palette.surface, width=250)
+        self._app = app
+        self.folder: Path | None = None
+
+        header = tk.Frame(self, bg=Palette.surface)
+        header.pack(side=tk.TOP, fill=tk.X, padx=(14, 10), pady=(10, 2))
+        tk.Label(
+            header, text="EXPLORER", bg=Palette.surface, fg=Palette.muted, font=app._ui_small
+        ).pack(side=tk.LEFT)
+        self.refresh_button = FlatButton(
+            header, "↻", self.refresh, font=app._ui, padx=7, pady=1, tooltip="Refresh"
+        )
+        self.refresh_button.pack(side=tk.RIGHT)
+        self.new_button = FlatButton(
+            header, "+", self._new_file, font=app._ui_bold, padx=8, pady=1, tooltip="New file"
+        )
+        self.new_button.pack(side=tk.RIGHT, padx=(0, 4))
+
+        self.folder_label = tk.Label(
+            self, text="", bg=Palette.surface, fg=Palette.text, font=app._ui_bold, anchor="w"
+        )
+        self.folder_label.pack(side=tk.TOP, fill=tk.X, padx=14, pady=(0, 8))
+
+        # Empty state: shown until a folder is opened.
+        self.empty = tk.Frame(self, bg=Palette.surface)
+        tk.Label(
+            self.empty,
+            text="No folder open",
+            bg=Palette.surface,
+            fg=Palette.muted,
+            font=app._ui,
+        ).pack(pady=(24, 4))
+        tk.Label(
+            self.empty,
+            text="Open a folder to browse\nand edit its .echo files.",
+            bg=Palette.surface,
+            fg=Palette.faint,
+            font=app._ui_small,
+            justify=tk.CENTER,
+        ).pack(pady=(0, 12))
+        FlatButton(self.empty, "Open Folder…", app._open_folder, font=app._ui, primary=True).pack()
+
+        self.body = tk.Frame(self, bg=Palette.surface)
+        style = ttk.Style(self)
+        style.configure(
+            "Echo.Treeview",
+            background=Palette.surface,
+            fieldbackground=Palette.surface,
+            foreground=Palette.muted,
+            borderwidth=0,
+            relief="flat",
+            rowheight=app._ui[1] * 2 + 4,
+            font=app._ui,
+        )
+        style.map(
+            "Echo.Treeview",
+            background=[("selected", Palette.selection)],
+            foreground=[("selected", Palette.text)],
+        )
+        # No +/- indicator or icon: the chevron lives in the item text.
+        style.layout(
+            "Echo.Treeview.Item",
+            [("Treeitem.padding", {"sticky": "nswe", "children": [("Treeitem.text", {"sticky": "w"})]})],
+        )
+        style.layout("Echo.Treeview", [("Treeview.treearea", {"sticky": "nswe"})])
+        self.tree = ttk.Treeview(
+            self.body, style="Echo.Treeview", show="tree", selectmode="browse", takefocus=True
+        )
+        self.tree.column("#0", stretch=True, minwidth=120)
+        scrollbar = ttk.Scrollbar(
+            self.body, orient=tk.VERTICAL, style="Echo.Vertical.TScrollbar", command=self.tree.yview
+        )
+        self.tree.configure(yscrollcommand=scrollbar.set)
+        scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
+        self.tree.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=(6, 0))
+        self.tree.tag_configure("echo", foreground=Palette.accent_hi)
+        self.tree.tag_configure("dir", foreground=Palette.text)
+        self.tree.bind("<<TreeviewOpen>>", self._on_open)
+        self.tree.bind("<<TreeviewClose>>", self._on_close)
+        self.tree.bind("<ButtonRelease-1>", self._on_click)
+        self.tree.bind("<Return>", self._on_return)
+
+        self.set_folder(None)
+
+    # ----------------------------------------------------------------- folder
+
+    def set_folder(self, folder: Path | None) -> None:
+        self.folder = folder
+        self.tree.delete(*self.tree.get_children())
+        if folder is None:
+            self.folder_label.configure(text="")
+            self.body.pack_forget()
+            self.empty.pack(fill=tk.BOTH, expand=True)
+            return
+        self.folder_label.configure(text=folder.name or str(folder))
+        self.empty.pack_forget()
+        self.body.pack(fill=tk.BOTH, expand=True)
+        self._fill("", folder)
+
+    def refresh(self) -> None:
+        if self.folder is None:
+            return
+        opened = {iid for iid in self._all_items() if self.tree.item(iid, "open")}
+        selected = self.tree.selection()
+        self.tree.delete(*self.tree.get_children())
+        self._fill("", self.folder)
+        for iid in sorted(opened, key=len):  # parents before children
+            if self.tree.exists(iid) and Path(iid).is_dir():
+                self._set_open(iid, True)
+        if selected and self.tree.exists(selected[0]):
+            self.tree.selection_set(selected[0])
+
+    def _all_items(self, parent: str = "") -> list[str]:
+        found: list[str] = []
+        for iid in self.tree.get_children(parent):
+            found.append(iid)
+            found.extend(self._all_items(iid))
+        return found
+
+    def _fill(self, parent: str, directory: Path) -> None:
+        for entry in list_directory(directory):
+            iid = str(entry)
+            try:
+                is_dir = entry.is_dir()
+            except OSError:
+                is_dir = False
+            if is_dir:
+                self.tree.insert(parent, tk.END, iid=iid, text=self.CLOSED + entry.name, tags=("dir",))
+                self.tree.insert(iid, tk.END, iid=iid + self._LOADING, text="")
+            else:
+                tags = ("echo",) if entry.suffix == ".echo" else ()
+                self.tree.insert(parent, tk.END, iid=iid, text=self.FILE + entry.name, tags=tags)
+
+    def _set_open(self, iid: str, opened: bool) -> None:
+        loading = iid + self._LOADING
+        if opened and self.tree.exists(loading):
+            self.tree.delete(loading)
+            self._fill(iid, Path(iid))
+        self.tree.item(iid, open=opened)
+        name = Path(iid).name
+        self.tree.item(iid, text=(self.OPENED if opened else self.CLOSED) + name)
+
+    # ----------------------------------------------------------------- events
+
+    def _on_open(self, _event: tk.Event) -> None:
+        iid = self.tree.focus()
+        if iid:
+            self._set_open(iid, True)
+
+    def _on_close(self, _event: tk.Event) -> None:
+        iid = self.tree.focus()
+        if iid:
+            self._set_open(iid, False)
+
+    def _activate(self, iid: str) -> None:
+        path = Path(iid)
+        if path.is_dir():
+            self._set_open(iid, not self.tree.item(iid, "open"))
+        else:
+            self._app._open_from_explorer(path)
+
+    def _on_click(self, event: tk.Event) -> None:
+        iid = self.tree.identify_row(event.y)
+        if iid:
+            self._activate(iid)
+
+    def _on_return(self, _event: tk.Event) -> str:
+        selection = self.tree.selection()
+        if selection:
+            self._activate(selection[0])
+        return "break"
+
+    # -------------------------------------------------------------- selection
+
+    def select(self, path: Path | None) -> None:
+        """Highlight ``path`` in the tree, expanding its parent folders."""
+        if self.folder is None or path is None or not is_inside(path, self.folder):
+            self.tree.selection_set(())
+            return
+        try:
+            parts = path.resolve().relative_to(self.folder.resolve()).parts
+        except (ValueError, OSError):
+            return
+        current = self.folder
+        for part in parts[:-1]:
+            current = current / part
+            if self.tree.exists(str(current)):
+                self._set_open(str(current), True)
+        target = str(self.folder / Path(*parts)) if parts else None
+        if target and self.tree.exists(target):
+            self.tree.selection_set(target)
+            self.tree.see(target)
+
+    def selected_directory(self) -> Path | None:
+        """Folder to create a new file in: the selected folder, or the selected file's parent."""
+        selection = self.tree.selection()
+        if selection:
+            path = Path(selection[0])
+            return path if path.is_dir() else path.parent
+        return self.folder
+
+    def _new_file(self) -> None:
+        self._app._create_file(self.selected_directory())
+
+
 class EditorText(tk.Text):
     """Text widget that emits <<Change>> on edits, cursor moves, and scrolls."""
 
@@ -342,6 +555,8 @@ class EchoIdeApp:
         self._ui_small = (self._ui[0], self._ui[1] - 1)
 
         self.path: Path | None = None
+        self.folder: Path | None = None
+        self._sidebar_visible = True
         self._dirty = False
         self._running = False
         self._baseline = ""
@@ -362,8 +577,12 @@ class EchoIdeApp:
         self._build_body()
         self._bind_keys()
 
-        if source_path is not None:
-            self._open_path(Path(source_path).expanduser().resolve())
+        target = Path(source_path).expanduser().resolve() if source_path is not None else None
+        if target is not None and target.is_dir():
+            self._set_folder(target)
+            self._load_text(STARTER)
+        elif target is not None:
+            self._open_path(target)
         else:
             self._load_text(STARTER)
         self._show_output_placeholder()
@@ -405,7 +624,10 @@ class EchoIdeApp:
 
         file_menu = tk.Menu(menubar, tearoff=0)
         file_menu.add_command(label="New", command=self._new, accelerator=self._accel("N"))
-        file_menu.add_command(label="Open…", command=self._open, accelerator=self._accel("O"))
+        file_menu.add_command(label="Open File…", command=self._open, accelerator=self._accel("O"))
+        file_menu.add_command(
+            label="Open Folder…", command=self._open_folder, accelerator=self._accel("Shift+O")
+        )
         file_menu.add_command(label="Save", command=self._save, accelerator=self._accel("S"))
         file_menu.add_command(label="Save As…", command=self._save_as)
         file_menu.add_separator()
@@ -427,6 +649,10 @@ class EchoIdeApp:
         menubar.add_cascade(label="Edit", menu=edit_menu)
 
         view_menu = tk.Menu(menubar, tearoff=0)
+        view_menu.add_command(
+            label="Toggle Explorer", command=self._toggle_sidebar, accelerator=self._accel("B")
+        )
+        view_menu.add_separator()
         view_menu.add_command(label="Zoom In", command=lambda: self._zoom(1), accelerator=self._accel("+"))
         view_menu.add_command(label="Zoom Out", command=lambda: self._zoom(-1), accelerator=self._accel("-"))
         view_menu.add_command(label="Actual Size", command=lambda: self._zoom(0), accelerator=self._accel("0"))
@@ -492,6 +718,7 @@ class EchoIdeApp:
         for label, command, key in (
             ("New", self._new, "N"),
             ("Open", self._open, "O"),
+            ("Folder", self._open_folder, "Shift+O"),
             ("Save", self._save, "S"),
         ):
             FlatButton(
@@ -523,8 +750,22 @@ class EchoIdeApp:
         tk.Frame(tab, bg=Palette.accent, height=2).pack(side=tk.BOTTOM, fill=tk.X)
 
     def _build_body(self) -> None:
-        panes = tk.PanedWindow(
+        self.main_pane = tk.PanedWindow(
             self.root,
+            orient=tk.HORIZONTAL,
+            bg=Palette.border,
+            sashwidth=1,
+            sashrelief=tk.FLAT,
+            bd=0,
+            handlesize=0,
+            handlepad=0,
+        )
+        self.main_pane.pack(fill=tk.BOTH, expand=True)
+        self.explorer = Explorer(self.main_pane, self)
+        self.main_pane.add(self.explorer, minsize=160, width=250, stretch="never")
+
+        panes = tk.PanedWindow(
+            self.main_pane,
             orient=tk.VERTICAL,
             bg=Palette.border,
             sashwidth=5,
@@ -533,7 +774,7 @@ class EchoIdeApp:
             handlesize=0,
             handlepad=0,
         )
-        panes.pack(fill=tk.BOTH, expand=True)
+        self.main_pane.add(panes, minsize=420, stretch="always")
         panes.add(self._build_editor_pane(panes), minsize=180, stretch="always")
         panes.add(self._build_output_pane(panes), minsize=110, stretch="never", height=210)
 
@@ -715,6 +956,8 @@ class EchoIdeApp:
             "s": self._save,
             "r": self._run,
             "q": self._on_quit,
+            "O": self._open_folder,
+            "b": self._toggle_sidebar,
             "k": self._clear_output,
             "l": self._goto_line,
             "period": self._stop,
@@ -950,7 +1193,8 @@ class EchoIdeApp:
     def _refresh_labels(self) -> None:
         name = self.path.name if self.path else "untitled.echo"
         mark = " •" if self._dirty else ""
-        self.root.title(f"Echo IDE — {name}{mark}")
+        where = f" — {self.folder.name}" if self.folder is not None else ""
+        self.root.title(f"Echo IDE — {name}{mark}{where}")
         self.file_chip.configure(text=f"{name}{mark}")
         self.status_path.configure(text=str(self.path) if self.path else "untitled.echo")
 
@@ -964,6 +1208,7 @@ class EchoIdeApp:
             return
         self.path = None
         self._load_text(STARTER)
+        self.explorer.select(None)
 
     def _open(self) -> None:
         if not self._confirm_discard():
@@ -971,19 +1216,86 @@ class EchoIdeApp:
         chosen = filedialog.askopenfilename(
             parent=self.root,
             title="Open Echo file",
+            initialdir=str(self._dialog_dir()),
             filetypes=[("Echo files", "*.echo"), ("All files", "*.*")],
         )
         if chosen:
             self._open_path(Path(chosen))
 
+    def _dialog_dir(self) -> Path:
+        if self.folder is not None:
+            return self.folder
+        if self.path is not None:
+            return self.path.parent
+        return Path.home()
+
     def _open_path(self, path: Path) -> None:
         try:
+            if path.stat().st_size > MAX_OPEN_BYTES:
+                raise OSError(f"{path.name} is larger than {MAX_OPEN_BYTES // (1024 * 1024)} MB.")
             text = path.read_text(encoding="utf-8")
-        except (OSError, UnicodeDecodeError) as exc:
+        except UnicodeDecodeError:
+            messagebox.showerror("Open failed", f"{path.name} is not a UTF-8 text file.", parent=self.root)
+            return
+        except OSError as exc:
             messagebox.showerror("Open failed", str(exc), parent=self.root)
             return
         self.path = path
+        if self.folder is None or not is_inside(path, self.folder):
+            self._set_folder(path.parent)
         self._load_text(text)
+        self.explorer.select(path)
+
+    # --------------------------------------------------------------- explorer
+
+    def _set_folder(self, folder: Path | None) -> None:
+        self.folder = folder
+        self.explorer.set_folder(folder)
+        if folder is not None and not self._sidebar_visible:
+            self._toggle_sidebar()
+
+    def _open_folder(self) -> None:
+        chosen = filedialog.askdirectory(
+            parent=self.root, title="Open folder", initialdir=str(self._dialog_dir()), mustexist=True
+        )
+        if chosen:
+            self._set_folder(Path(chosen))
+            self.explorer.select(self.path)
+            self._refresh_labels()
+
+    def _toggle_sidebar(self) -> None:
+        if self._sidebar_visible:
+            self.main_pane.forget(self.explorer)
+        else:
+            self.main_pane.add(
+                self.explorer, before=self.main_pane.panes()[0], minsize=160, width=250, stretch="never"
+            )
+        self._sidebar_visible = not self._sidebar_visible
+
+    def _open_from_explorer(self, path: Path) -> None:
+        if path == self.path:
+            return
+        if not self._confirm_discard():
+            self.explorer.select(self.path)
+            return
+        self._open_path(path)
+
+    def _create_file(self, directory: Path | None) -> None:
+        if directory is None:
+            self._open_folder()
+            return
+        name = simpledialog.askstring("New file", f"File name (in {directory.name}):", parent=self.root)
+        if name is None:
+            return
+        try:
+            path = new_file_path(directory, name)
+            path.touch(exist_ok=False)
+        except (ValueError, OSError) as exc:
+            messagebox.showerror("New file", str(exc), parent=self.root)
+            return
+        self.explorer.refresh()
+        if self._confirm_discard():
+            self._open_path(path)
 
     def _save(self) -> None:
         if self.path is None:
@@ -995,6 +1307,7 @@ class EchoIdeApp:
         chosen = filedialog.asksaveasfilename(
             parent=self.root,
             title="Save Echo file",
+            initialdir=str(self._dialog_dir()),
             defaultextension=".echo",
             filetypes=[("Echo files", "*.echo"), ("All files", "*.*")],
         )
@@ -1016,6 +1329,9 @@ class EchoIdeApp:
         self._baseline = text
         self._dirty = False
         self._refresh_labels()
+        if self.folder is not None and is_inside(path, self.folder):
+            self.explorer.refresh()
+            self.explorer.select(path)
 
     # --------------------------------------------------------------------- run
 

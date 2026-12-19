@@ -12,10 +12,16 @@ Open an empty starter buffer (`say("Hello, Echo!");`):
 elang ide
 ```
 
-Open an existing file directly:
+Open an existing file directly (its folder opens in the Explorer):
 
 ```bash
 elang ide hello.echo
+```
+
+Or open a whole folder:
+
+```bash
+elang ide path/to/project
 ```
 
 ::: info Subcommand vs file name
@@ -24,7 +30,13 @@ The first argument must be the word `ide`. Running `elang ide.echo` executes a f
 
 ## Window layout and editor behavior
 
-- **Toolbar:** the Echo logo and version badge, then **▶ Run** (it turns into a red **■ Stop** while a program runs), **New**, **Open**, and **Save** on the left; hover a button to see its shortcut. A tab above the editor shows the open file name (with a `•` dot when there are unsaved edits).
+- **Toolbar:** the Echo logo and version badge, then **▶ Run** (it turns into a red **■ Stop** while a program runs), **New**, **Open**, **Folder**, and **Save** on the left; hover a button to see its shortcut. A tab above the editor shows the open file name (with a `•` dot when there are unsaved edits).
+- **Explorer (left sidebar):**
+  - **Open Folder…** (`Cmd+Shift+O`, or the **Folder** button) shows a folder tree. Opening a file with **Open** or `elang ide file.echo` also shows that file's folder.
+  - Click a file to open it in the editor, or a folder to expand it. `.echo` files are highlighted. Dotfiles and `__pycache__` / `node_modules` are hidden.
+  - **+** creates a new file in the selected folder (a name without an extension gets `.echo`); **↻** rescans the folder.
+  - The file you are editing stays highlighted. If it has unsaved changes, opening another file asks before discarding them.
+  - Toggle the sidebar with **View → Toggle Explorer** (`Cmd+B`) and drag its edge to resize it.
 - **Editor pane:**
   - Line numbers in the left gutter, with the active line highlighted.
   - Live syntax highlighting for keywords, types, strings, numbers, comments, builtins, and calls.
@@ -50,7 +62,9 @@ Each run happens in a separate Python process, so **Stop** can end a program tha
 | Stop program | `Cmd+.` or `Shift+F5` | `Ctrl+.` or `Shift+F5` | **Run → Stop** |
 | Clear output | `Cmd+K` | `Ctrl+K` | **Run → Clear Output** |
 | New buffer | `Cmd+N` | `Ctrl+N` | **File → New** |
-| Open file | `Cmd+O` | `Ctrl+O` | **File → Open…** |
+| Open file | `Cmd+O` | `Ctrl+O` | **File → Open File…** |
+| Open folder | `Cmd+Shift+O` | `Ctrl+Shift+O` | **File → Open Folder…** |
+| Toggle Explorer | `Cmd+B` | `Ctrl+B` | **View → Toggle Explorer** |
 | Save file | `Cmd+S` | `Ctrl+S` | **File → Save** |
 | Save As… | — | — | **File → Save As…** |
 | Toggle `//` comment | `Cmd+/` | `Ctrl+/` | **Edit → Toggle Comment** |
@@ -65,7 +79,7 @@ If the buffer has unsaved changes, **New**, **Open**, and **Quit** ask for confi
 
 `elang ide` is intentionally a small, single-file scratchpad and runner:
 
-- **Multi-file editing and IDE tooling:** there is no project sidebar, tabs, autocomplete, go-to-definition, inline diagnostics (`elang lsp`), find/replace, or step debugger.
+- **Multi-file editing and IDE tooling:** there are no tabs (one file is open at a time), autocomplete, go-to-definition, inline diagnostics (`elang lsp`), find/replace, or step debugger.
 
 When you outgrow `elang ide`, install the VS Code / Cursor extension in `echo-syntax-highlighter/` from a repository clone—it starts `elang lsp` automatically for live diagnostics, builtin hover, go-to-definition, completion, and signature help.
 

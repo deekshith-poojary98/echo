@@ -112,3 +112,46 @@ def test_ide_child_process_reports_diagnostics_on_stderr(tmp_path):
     )
     assert completed.returncode == 1
     assert "--> <ide>:1:5" in completed.stderr
+
+
+def test_explorer_lists_folders_first_and_hides_dotfiles(tmp_path):
+    from echo.ide.files import list_directory
+
+    (tmp_path / "zeta").mkdir()
+    (tmp_path / "alpha").mkdir()
+    (tmp_path / ".git").mkdir()
+    (tmp_path / "__pycache__").mkdir()
+    (tmp_path / "b.echo").write_text("")
+    (tmp_path / "A.echo").write_text("")
+    (tmp_path / ".env").write_text("")
+    names = [entry.name for entry in list_directory(tmp_path)]
+    assert names == ["alpha", "zeta", "A.echo", "b.echo"]
+
+
+def test_explorer_lists_missing_directory_as_empty(tmp_path):
+    from echo.ide.files import list_directory
+
+    assert list_directory(tmp_path / "nope") == []
+
+
+def test_new_file_path_validates_and_defaults_extension(tmp_path):
+    import pytest
+
+    from echo.ide.files import new_file_path
+
+    assert new_file_path(tmp_path, " app ") == tmp_path / "app.echo"
+    assert new_file_path(tmp_path, "notes.txt") == tmp_path / "notes.txt"
+    for bad in ("", "  ", "..", "a/b", "a\\b"):
+        with pytest.raises(ValueError):
+            new_file_path(tmp_path, bad)
+    (tmp_path / "taken.echo").write_text("")
+    with pytest.raises(ValueError, match="already exists"):
+        new_file_path(tmp_path, "taken")
+
+
+def test_is_inside_follows_real_paths(tmp_path):
+    from echo.ide.files import is_inside
+
+    (tmp_path / "sub").mkdir()
+    assert is_inside(tmp_path / "sub" / "x.echo", tmp_path)
+    assert not is_inside(tmp_path.parent / "other.echo", tmp_path)
