@@ -81,7 +81,7 @@ Retry
 
 Echo needs `{ }` around the instructions after `if`. This style is **not** allowed:
 
-```echo
+```echo error=E0001
 if true
     say("yes");
 ```
@@ -97,7 +97,3 @@ if true {
 ## Deeper (later)
 
 `else if`, `switch`, and the full list of “false-like” values are in [Control Flow (full)](/getting-started/control-flow).
-
-## Next
-
-→ [Lesson 4 — Repeating things](/learn/repeating-things)

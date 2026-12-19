@@ -16,7 +16,7 @@ say("Hello, Echo!");
 elang hello.echo
 ```
 
-Or open a desktop editor (IDLE-style) and click **Run**:
+Or open the [Echo IDE](/getting-started/ide) and click **Run**:
 
 ```bash
 elang ide hello.echo
@@ -31,7 +31,7 @@ Hello, Echo!
 
 ## Rules you hit immediately
 
-- A trailing `;` is optional when a newline ends the instruction. `;` is still required between instructions on the same line.
+- A trailing `;` is optional when a newline ends the instruction. Keep `;` between instructions on the same line, and at the end of a line when the next line starts with `[` or `(`.
 - Groups of instructions use `{ }`.
 - Spaces at the start of a line are for reading. They are not how Echo groups code (unlike Python).
 
@@ -45,8 +45,9 @@ say("Hello, Echo!")
 say("Hello, Echo!");
 ```
 
-## Next
+## Related
 
-→ [Lesson 1 — Your first program](/learn/first-program)
-
-Also: [Playground](/playground) · [Install](/getting-started/installation) · [Common mistakes](/errors-diagnostics/common-mistakes)
+- [Lesson 1 — Your first program](/learn/first-program)
+- [Playground](/playground)
+- [Install](/getting-started/installation)
+- [Common mistakes](/errors-diagnostics/common-mistakes)

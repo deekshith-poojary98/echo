@@ -10,6 +10,7 @@ Locals may omit the annotation when the initializer is a literal or class constr
 (`x = 5;` means `x: int = 5;`). Function parameters and return types stay annotated.
 `null` and non-literal initializers still require an explicit type.
 Statement-ending `;` is optional when a newline ends the statement, or before `}` / EOF.
+A new line starting with `[` or `(` continues the previous expression as indexing/slicing or a call, so end the preceding statement with `;` before a `[...]` destructuring or parenthesized expression.
 `;` remains legal; the formatter still emits it.
 
 ---
@@ -407,6 +408,7 @@ Functions may recurse.
   `foreach` over a range expression does
 - `foreach item: T in iterable { }` — iterable must be a `list` or `hash`
 - hashes iterate their keys as `str`
+- `foreach` iterates a snapshot taken when the loop starts, so mutating the list or hash in the body neither changes the iteration nor raises an error
 - `break` and `continue` are only valid inside loops (semantic error otherwise)
 
 Conditions use truthiness.
@@ -469,7 +471,7 @@ Quotes: `"..."` and `'...'`.
 
 Triple quotes: `"""..."""` and `'''...'''`. These may span lines.
 
-Escapes: `\\`, `\"`, `\'`, `\n`, `\t`, `\r`.
+Escapes: `\\`, `\"`, `\'`, `\n`, `\t`, `\r`, `\$` (a literal `$`, so `\${` is not interpolation). Any other backslash sequence is a lex error (**E0002**).
 
 Interpolation `${expression}` is allowed in both quote styles and in triples,
 including at the start of the string (`"${name}"`).
@@ -484,7 +486,7 @@ Unterminated `/*` comments are a lex error.
 
 ## `watch`
 
-```echo
+```echo skip
 watch counter;
 ```
 
@@ -501,7 +503,7 @@ On abort, when the failure happens inside one or more calls, the CLI and
 `elang test` dump a `Stack:` section (newest frame first). Top-level aborts
 add no stack section.
 
-```echo
+```echo error=E2825
 fn boom() {
     fail("x");
 }
@@ -649,4 +651,4 @@ v2.1.9 closes the **2.1.x** series (YAML + LSP stub + std maturity on 2.0 module
 v2.2.0 adds `elang ide`, a Tk desktop editor that runs the buffer in-process (no language change).
 v2.2.1 hardens crash and path safety (oversized ints, recursion, symlink / `removeTree` guards, fmt / switch unescaping).
 v2.2.2 hardens Unicode / I/O / host isolation (`writeFile` encode-first, FIFO/device rejects, surrogate encode path, nested break/continue).
-See [archive/v0.4-stdlib](/archive/v0.4-stdlib) for the historical host cut; current builtins are documented under [Built-in Methods](/standard-library/built-in-methods).
+See [`docs/archive/v0.4-stdlib.md`](https://github.com/deekshith-poojary98/echo/blob/main/docs/archive/v0.4-stdlib.md) for the historical host cut; current builtins are documented under the [Library index](/library/index).

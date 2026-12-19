@@ -41,7 +41,7 @@ if value > 10 {
 big
 ```
 
-- A trailing `;` is optional when a newline ends the statement. The formatter still writes `;`.
+- A trailing `;` is optional when a newline ends the statement, unless the next line starts with `[` or `(` (which continues the expression as indexing or a call). The formatter still writes `;`.
 - `if`, `while`, `for`, `foreach`, and block-form `fn` use braces and do not take a trailing semicolon.
 - Whitespace is mostly ignored outside tokens.
 - Newlines improve readability; they are not syntax.
@@ -51,7 +51,7 @@ big
 
 `ask` reads a line from standard input. Run this interactively (or pipe a line in). As a non-interactive file with no stdin it aborts with **E2824** (`end of input`):
 
-```echo
+```echo check
 name: str = ask("Name: ").trim().upperCase();
 say(name);
 ```
@@ -60,17 +60,26 @@ say(name);
 
 ### Python-style bare blocks
 
-```echo
+```echo error=E0001
 while true
     say("loop");
 ```
 
-### Two statements on one line
+### Two statements on one line (or a next line starting with `[` or `(`)
 
-A newline can end a statement, so `;` may be omitted there. Two statements on the same line still need `;` between them.
+A newline can end a statement, so `;` may be omitted there. Two statements on the same line still need `;` between them, and a line before `[...]` or `(...)` needs `;` so Echo does not read the next line as indexing or a call:
 
 ```echo
 name: str = "Echo"; age: int = 1
+xs: list = [1];
+[a: int] = xs
+say(name, age, a)
+```
+
+#### Output
+
+```text
+Echo 1 1
 ```
 
 ### Treating `.` as property access on non-class values

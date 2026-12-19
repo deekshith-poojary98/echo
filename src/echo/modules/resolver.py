@@ -31,6 +31,7 @@ class ModuleResolver:
             return self._resolve_std(module_name, parts)
         importer = Path(importer_path).expanduser()
         candidate = importer.parent.joinpath(*parts).with_suffix(".echo")
+        self._require_exact_case(importer.parent, parts, module_name)
         if not candidate.is_file():
             looked = self._looked_for_label(importer, candidate)
             raise ModuleResolveError(
@@ -39,6 +40,39 @@ class ModuleResolver:
                 help_text=f"looked for {looked}",
             )
         return self.canonicalize(candidate)
+
+    def _require_exact_case(self, base: Path, parts: list[str], module_name: str) -> None:
+        """Specifiers are case-sensitive on every OS.
+
+        macOS and Windows would otherwise open `DATA.echo` for `"data"` and key the module
+        cache by the spelling used, loading the same file twice. Runs before the existence
+        check so case-sensitive filesystems report the same hint.
+        """
+        cursor = base
+        last = len(parts) - 1
+        for index, part in enumerate(parts):
+            if part in {".", ".."}:
+                cursor = cursor / part
+                continue
+            name = f"{part}.echo" if index == last else part
+            try:
+                entries = os.listdir(cursor)
+            except OSError:
+                return
+            if name not in entries:
+                actual = next((entry for entry in entries if entry.lower() == name.lower()), None)
+                if actual is None:
+                    return
+                shown = actual[: -len(".echo")] if index == last and actual.endswith(".echo") else actual
+                raise ModuleResolveError(
+                    f"module '{module_name}' not found",
+                    code="E3002",
+                    help_text=(
+                        f"the file on disk is '{actual}'; module specifiers are case-sensitive "
+                        f"(use '{shown}' for that segment)"
+                    ),
+                )
+            cursor = cursor / name
 
     def validate_module_name(self, module_name: str) -> None:
         self._parse_specifier(module_name)

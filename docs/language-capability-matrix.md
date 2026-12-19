@@ -3,7 +3,7 @@
 **Status:** Living audit against `src/echo/` and tests. Not a language contract.
 **Aligned through:** v0.8.9 (first PyPI release of `echolang`). Earlier rows for field defaults, `new { ... }`, interfaces, methods/`this`, nominal classes, param `const`, hash rest/rename, `switch`, unions, const, destructure, exact, builtins-as-values, range-as-value, modules, REPL, fmt/lint/test, `*Or`, map/filter stay marked as shipped.
 **Contracts win:** `docs/language-semantics.md`, `docs/module-semantics.md`, `docs/failure-model.md`.
-**v0.4 boundary:** Frozen in [archive/v0.4-language-vs-stdlib](/archive/v0.4-language-vs-stdlib) (host + stdlib). 0.5–0.8 added syntax and tooling on top of that cut.
+**v0.4 boundary:** Frozen in [`docs/archive/v0.4-language-vs-stdlib.md`](https://github.com/deekshith-poojary98/echo/blob/main/docs/archive/v0.4-language-vs-stdlib.md) (host + stdlib). 0.5–0.8 added syntax and tooling on top of that cut.
 
 Not a promise list. A gap here is either a hole, a hold, or already closed — check the status column before treating it as work.
 
@@ -325,7 +325,7 @@ Operators: `&&`, `||`, `!`. They short-circuit. Falsy values: `false`,
 
 Quotes: `"..."`, `'...'`, and triple-quoted `"""` / `'''` (may span lines).
 Interpolation `${expression}` works in all of them. Escapes: `\\`, `\"`,
-`\'`, `\n`, `\t`, `\r`. Number literals also accept `.5` and scientific form
+`\'`, `\n`, `\t`, `\r`, `\$`; any other escape is a lex error. Number literals also accept `.5` and scientific form
 as of 0.5.0.
 
 **Limitations.** No raw-string spelling beyond triples. Interpolation
@@ -618,7 +618,7 @@ object identity and may be mutated.
 
 **Echo status.** Supported (v0.3 + nested / relative / `std/…` through **2.0.9**).
 
-```echo
+```echo skip
 import add from "math";
 import square from "lib/math";
 import id from "./lib/util";
@@ -680,7 +680,7 @@ There is still no catch-and-continue for arbitrary failures.
 
 **Echo status.** Supported.
 
-```echo
+```echo skip
 watch counter;
 ```
 
@@ -789,7 +789,7 @@ Python/JS `try` / `catch`.
 
 **Current syntax.**
 
-```echo
+```echo skip
 [a: int, b: int] = pair;
 const [lo: int, hi: int] = bounds;
 { id: int, name: str } = user;
@@ -1229,7 +1229,7 @@ Do not treat empty cells as a queue. Do not add a VM, generics, inheritance, or
 `try/catch` because a checklist looks incomplete. Do not weaken Model A.
 This file is not a contract — semantics, modules, and the failure model win.
 
-v0.4 was host + stdlib ([archive/v0.4-language-vs-stdlib](/archive/v0.4-language-vs-stdlib)). Later releases
+v0.4 was host + stdlib ([`docs/archive/v0.4-language-vs-stdlib.md`](https://github.com/deekshith-poojary98/echo/blob/main/docs/archive/v0.4-language-vs-stdlib.md)). Later releases
 added syntax and tooling; see `CHANGELOG.md` through **0.8.9**.
 
 ---

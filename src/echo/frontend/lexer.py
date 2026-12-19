@@ -5,6 +5,9 @@ from pathlib import Path
 from echo.errors import LexError, SourceLocation
 from echo.frontend.tokens import KEYWORDS, TYPE_NAMES, Token, TokenType
 
+# Characters allowed after a backslash in a string literal (`\$` keeps `${` literal).
+_STRING_ESCAPES = frozenset("nrt\"'\\$")
+
 
 class Lexer:
     def tokenize(self, source: str, filename: str | None = "<input>") -> list[Token]:
@@ -182,6 +185,16 @@ class Lexer:
                 self._advance()
                 if self._at_end() or (self._peek() == "\n" and not triple):
                     self._error("Unterminated string escape sequence", start_line, start_col)
+                escaped = self._peek()
+                if escaped not in _STRING_ESCAPES and escaped != "\n":
+                    raise LexError(
+                        f"Unknown escape sequence '\\{escaped}'",
+                        SourceLocation(self.line, self.column - 1, self.filename),
+                        help_text=(
+                            "Supported escapes: \\\\ \\\" \\' \\n \\t \\r \\$. "
+                            "Write \\\\ for a literal backslash."
+                        ),
+                    )
                 self._advance()
                 continue
             if self.source.startswith("${", self.pos):

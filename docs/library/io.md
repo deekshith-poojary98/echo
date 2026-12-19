@@ -108,7 +108,7 @@ hi
 
 **Example:**
 
-```echo
+```echo check
 name: str = ask("Enter your name: ");
 say("Hello,", name);
 ```
@@ -136,7 +136,7 @@ Hello, Ada
 
 **Example:**
 
-```echo
+```echo check
 line: str = readLine();
 ```
 

@@ -1,0 +1,82 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 500" role="img" aria-label="Echo IDE window showing toolbar, editor with line numbers, OUTPUT pane, and status bar">
+  <defs>
+    <style>
+      .ui { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; font-size: 13px; }
+      .ui-b { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; font-size: 13px; font-weight: 600; }
+      .mono { font-family: "JetBrains Mono", "SF Mono", Menlo, Consolas, monospace; font-size: 13.5px; }
+      .mono-s { font-family: "JetBrains Mono", "SF Mono", Menlo, Consolas, monospace; font-size: 12px; }
+    </style>
+  </defs>
+  <!-- Window frame -->
+  <rect x="0.5" y="0.5" width="879" height="499" rx="10" fill="#0f1117" stroke="#252b3b"/>
+  <!-- Title bar -->
+  <path d="M1 10a9 9 0 0 1 9-9h860a9 9 0 0 1 9 9v24H1z" fill="#161922"/>
+  <circle cx="20" cy="17" r="5.5" fill="#f4677a"/>
+  <circle cx="38" cy="17" r="5.5" fill="#ffb86b"/>
+  <circle cx="56" cy="17" r="5.5" fill="#46c26a"/>
+  <text x="440" y="21" text-anchor="middle" fill="#7c8699" class="ui">Echo IDE — hello.echo</text>
+  <rect x="1" y="34" width="878" height="1" fill="#252b3b"/>
+
+  <!-- Toolbar -->
+  <rect x="1" y="35" width="878" height="48" fill="#161922"/>
+  <text x="18" y="64" fill="#5b8cff" class="ui-b">◆</text>
+  <text x="34" y="64" fill="#d8dee9" class="ui-b">Echo</text>
+  <!-- Run button -->
+  <rect x="86" y="45" width="76" height="28" rx="4" fill="#5b8cff"/>
+  <text x="124" y="64" text-anchor="middle" fill="#ffffff" class="ui-b">▶  Run</text>
+  <!-- Open button -->
+  <rect x="170" y="45" width="60" height="28" rx="4" fill="#1e2230"/>
+  <text x="200" y="64" text-anchor="middle" fill="#d8dee9" class="ui">Open</text>
+  <!-- Save button -->
+  <rect x="238" y="45" width="58" height="28" rx="4" fill="#1e2230"/>
+  <text x="267" y="64" text-anchor="middle" fill="#d8dee9" class="ui">Save</text>
+  <!-- File chip -->
+  <text x="862" y="64" text-anchor="end" fill="#7c8699" class="ui">hello.echo</text>
+  <rect x="1" y="83" width="878" height="1" fill="#252b3b"/>
+
+  <!-- Editor gutter + active line -->
+  <rect x="1" y="84" width="56" height="236" fill="#0f1117"/>
+  <rect x="57" y="200" width="822" height="22" fill="#171b26"/>
+  <text x="44" y="112" text-anchor="end" fill="#4d5668" class="mono-s">1</text>
+  <text x="44" y="135" text-anchor="end" fill="#4d5668" class="mono-s">2</text>
+  <text x="44" y="158" text-anchor="end" fill="#4d5668" class="mono-s">3</text>
+  <text x="44" y="181" text-anchor="end" fill="#4d5668" class="mono-s">4</text>
+  <text x="44" y="204" text-anchor="end" fill="#4d5668" class="mono-s">5</text>
+  <text x="44" y="216" text-anchor="end" fill="#d8dee9" class="mono-s">6</text>
+
+  <!-- Highlighted code -->
+  <text x="70" y="112" class="mono">
+    <tspan fill="#d8dee9">name: </tspan><tspan fill="#67d3f5">str</tspan><tspan fill="#d8dee9"> = </tspan><tspan fill="#98d472">"Ada"</tspan><tspan fill="#d8dee9">;</tspan>
+  </text>
+  <text x="70" y="135" class="mono">
+    <tspan fill="#d8dee9">scores: </tspan><tspan fill="#67d3f5">list</tspan><tspan fill="#d8dee9"> = [</tspan><tspan fill="#ffb86b">8</tspan><tspan fill="#d8dee9">, </tspan><tspan fill="#ffb86b">13</tspan><tspan fill="#d8dee9">, </tspan><tspan fill="#ffb86b">21</tspan><tspan fill="#d8dee9">];</tspan>
+  </text>
+  <text x="70" y="158" class="mono">
+    <tspan fill="#d8dee9">total: </tspan><tspan fill="#67d3f5">int</tspan><tspan fill="#d8dee9"> = </tspan><tspan fill="#ffb86b">0</tspan><tspan fill="#d8dee9">;</tspan>
+  </text>
+  <text x="70" y="181" class="mono">
+    <tspan fill="#c792f0">foreach</tspan><tspan fill="#d8dee9"> n: </tspan><tspan fill="#67d3f5">int</tspan><tspan fill="#d8dee9"> </tspan><tspan fill="#c792f0">in</tspan><tspan fill="#d8dee9"> scores { total = total + n; }</tspan>
+  </text>
+  <text x="70" y="216" class="mono">
+    <tspan fill="#5fd0cc">say</tspan><tspan fill="#d8dee9">(</tspan><tspan fill="#98d472">"${name} scored ${total}"</tspan><tspan fill="#d8dee9">);</tspan>
+  </text>
+  <rect x="292" y="202" width="2" height="17" fill="#5b8cff"/>
+
+  <!-- Sash -->
+  <rect x="1" y="320" width="878" height="5" fill="#252b3b"/>
+
+  <!-- Output pane -->
+  <rect x="1" y="325" width="878" height="143" fill="#161922"/>
+  <text x="16" y="348" fill="#7c8699" class="ui-b">OUTPUT</text>
+  <text x="86" y="348" fill="#46c26a" class="ui">● Finished in 0.01s</text>
+  <rect x="812" y="332" width="52" height="22" rx="4" fill="#1e2230"/>
+  <text x="838" y="347" text-anchor="middle" fill="#d8dee9" class="ui">Clear</text>
+  <text x="16" y="378" fill="#d8dee9" class="mono-s">Ada scored 42</text>
+
+  <!-- Status bar -->
+  <rect x="1" y="468" width="878" height="1" fill="#252b3b"/>
+  <path d="M1 469h878v21a9 9 0 0 1-9 9H10a9 9 0 0 1-9-9z" fill="#161922"/>
+  <text x="16" y="488" fill="#7c8699" class="ui">~/Projects/hello.echo</text>
+  <text x="770" y="488" text-anchor="end" fill="#7c8699" class="ui">Ln 6, Col 27</text>
+  <text x="864" y="488" text-anchor="end" fill="#4d5668" class="ui">Echo 3.1.1</text>
+</svg>

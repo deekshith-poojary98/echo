@@ -12,7 +12,7 @@ Run with the [Playground](/playground) or `elang yourfile.echo`.
 
 You will need `ask` (reads one line of typed text) from Lesson 1 skills plus Lesson 2 variables.
 
-```echo
+```echo check
 name: str = ask("What is your name? ");
 say("Hello,", name);
 ```
@@ -45,7 +45,7 @@ Hints:
 <details>
 <summary>One solution</summary>
 
-```echo
+```echo check
 secret: int = 7;
 guess_text: str = ask("Guess: ");
 guess: int = asInt(guess_text);

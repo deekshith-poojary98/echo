@@ -73,6 +73,7 @@ from echo.runtime.builtins import (
     MUTATING_METHODS,
     builtin_names,
     prelude_builtin_names,
+    check_builtin_arity,
     resolve_builtin_args,
     standalone_min_args,
 )
@@ -213,6 +214,7 @@ class SemanticAnalyzer:
         self._enclosing_class: ClassType | None = None
         self._const_values: dict[tuple[int, str], object] = {}
         self._const_shapes: dict[tuple[int, str], object] = {}
+        self._initializing_binding: tuple[str, int] | None = None
 
     def analyze(
         self,
@@ -232,6 +234,7 @@ class SemanticAnalyzer:
         self._enclosing_class = None
         self._const_values = {}
         self._const_shapes = {}
+        self._initializing_binding = None
         if scope is None:
             scope = self.module_scope(program.location)
         try:
@@ -344,7 +347,12 @@ class SemanticAnalyzer:
             self._require_feature("interface", statement.location)
             self._interface_declaration(statement, scope)
         elif isinstance(statement, VariableDeclaration):
-            self._expression(statement.initializer, scope)
+            prev_init = self._initializing_binding
+            self._initializing_binding = (statement.name, statement.location.line)
+            try:
+                self._expression(statement.initializer, scope)
+            finally:
+                self._initializing_binding = prev_init
             self._escape(statement.initializer, scope)
             statement.declared_type = self._resolve_type(statement.declared_type, scope)
             self._check_typed_binding(
@@ -410,13 +418,15 @@ class SemanticAnalyzer:
                 self._forget_constant(scope, statement.name)
                 self._require_assignable(statement.name, statement, scope)
                 self._require_outer_mut(statement.name, statement, scope)
+                # A narrowed binding still accepts every member of its declared type.
                 self._check_typed_binding(
                     statement.value,
-                    existing.declared_type,
+                    existing.refined_from or existing.declared_type,
                     scope,
                     statement.location,
                     statement.name,
                 )
+                self._reset_refinement(existing, statement.value, scope)
         elif isinstance(statement, CompoundAssignment):
             self._forget_constant(scope, statement.name)
             self._expression(statement.value, scope)
@@ -592,12 +602,22 @@ class SemanticAnalyzer:
                 then_type = self._narrow_to_type_name(declared, type_name, scope)
                 else_type = self._exclude_type_name(declared, type_name, scope)
                 if then_type is not None:
-                    then_scope = self._scope_with_refined_binding(scope, symbol, then_type)
+                    then_scope = self._scope_with_refined_binding(scope, symbol, then_type, declared)
                 if else_type is not None:
-                    else_scope = self._scope_with_refined_binding(scope, symbol, else_type)
+                    else_scope = self._scope_with_refined_binding(scope, symbol, else_type, declared)
         self._statements(statement.then_branch, then_scope)
         if statement.else_branch:
             self._statements(statement.else_branch, else_scope)
+
+    def _reset_refinement(self, symbol: Symbol, value: Expression, scope: Scope) -> None:
+        """After `x = value` inside a type guard, narrowing follows the assigned value."""
+        if symbol.refined_from is None:
+            return
+        inferred = self._inferred_value_type(value)
+        narrowed = None
+        if isinstance(inferred, TypeName):
+            narrowed = self._narrow_to_type_name(symbol.refined_from, inferred.name, scope)
+        symbol.declared_type = narrowed if narrowed is not None else symbol.refined_from
 
     def _type_equality_guard(self, condition: Expression) -> tuple[str, str] | None:
         if not isinstance(condition, BinaryExpression):
@@ -621,7 +641,13 @@ class SemanticAnalyzer:
             return None
         return target.name, literal.value
 
-    def _scope_with_refined_binding(self, scope: Scope, symbol: Symbol, refined: TypeAnnotation) -> Scope:
+    def _scope_with_refined_binding(
+        self,
+        scope: Scope,
+        symbol: Symbol,
+        refined: TypeAnnotation,
+        declared: TypeAnnotation,
+    ) -> Scope:
         child = Scope(scope)
         child.define(
             Symbol(
@@ -638,6 +664,7 @@ class SemanticAnalyzer:
                 builtin=symbol.builtin,
                 imported=symbol.imported,
                 const=symbol.const,
+                refined_from=symbol.refined_from or declared,
             )
         )
         return child
@@ -1035,12 +1062,24 @@ class SemanticAnalyzer:
     def _expression(self, expression: Expression, scope: Scope) -> None:
         if isinstance(expression, VariableExpression):
             if scope.resolve(expression.name) is None:
+                init_hint = None
+                if (
+                    self._initializing_binding is not None
+                    and self._initializing_binding[0] == expression.name
+                    and expression.location.line > self._initializing_binding[1]
+                ):
+                    decl_line = self._initializing_binding[1]
+                    init_hint = (
+                        f"'{expression.name}' is still being initialized from line {decl_line}: "
+                        "a line starting with '(' or '[' continues the previous expression. "
+                        f"Add ';' at the end of line {decl_line} to start a new statement."
+                    )
                 hint = did_you_mean(expression.name, scope.known_names())
                 peeled = _peeled_import_hint(expression.name)
                 raise SemanticError(
                     f"Variable '{expression.name}' is not defined",
                     expression.location,
-                    help_text=peeled or hint or "Declare the variable with a type before using it.",
+                    help_text=init_hint or peeled or hint or "Declare the variable with a type before using it.",
                     code="E1002",
                 )
         elif isinstance(expression, BinaryExpression):
@@ -1146,7 +1185,7 @@ class SemanticAnalyzer:
             for argument in expression.arguments:
                 self._expression(argument.value, scope)
             if isinstance(expression.callee, MemberExpression):
-                self._check_method_static(expression.callee, scope)
+                self._check_method_static(expression.callee, scope, expression)
             self._forget_call_list_lengths(expression, scope)
         elif isinstance(expression, MemberExpression):
             unbound = self._unbound_class_method_type(expression, scope)
@@ -1543,6 +1582,10 @@ class SemanticAnalyzer:
         try:
             resolve_builtin_args(symbol.name, expression.arguments, False, expression.location)
         except (ArgumentError, EchoTypeError) as exc:
+            raise SemanticError(exc.message, expression.location, help_text=exc.help_text, code=exc.code) from exc
+        try:
+            check_builtin_arity(symbol.name, len(expression.arguments), False, expression.location)
+        except ArgumentError as exc:
             raise SemanticError(exc.message, expression.location, help_text=exc.help_text, code=exc.code) from exc
         if any(argument.name for argument in expression.arguments):
             return
@@ -2896,7 +2939,9 @@ class SemanticAnalyzer:
             return frozenset({"asBool", "asString", "type", "default", "trace"})
         return frozenset()
 
-    def _check_method_static(self, callee: MemberExpression, scope: Scope) -> None:
+    def _check_method_static(
+        self, callee: MemberExpression, scope: Scope, call: CallExpression | None = None
+    ) -> None:
         owner = self._expression_method_owner(callee.object, scope)
         if isinstance(owner, (ClassType, InterfaceType)):
             return
@@ -2914,6 +2959,11 @@ class SemanticAnalyzer:
                 code="E2616",
             )
         if callee.name in allowed:
+            if call is not None:
+                try:
+                    check_builtin_arity(callee.name, len(call.arguments), True, call.location)
+                except ArgumentError as exc:
+                    raise SemanticError(exc.message, call.location, help_text=exc.help_text, code=exc.code) from exc
             return
         known = _METHOD_TYPE_ERRORS.get(callee.name)
         if known is not None and type_name != known[0]:

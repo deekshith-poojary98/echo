@@ -34,12 +34,22 @@ Hello, Echo!
 ### In the Playground
 
 1. Open the [Playground](/playground).
-2. Wait until status shows **Ready**.
-3. Make sure the left side contains the line above (or choose the **Hello** example).
-4. Click **Run**.
-5. Read the **OUTPUT** panel on the right.
+2. Wait until the status line shows **Ready.** (on the first load it downloads the Python runtime first, which can take a few seconds).
+3. Make sure the editor contains the line above (or choose the **Hello** example).
+4. Click **Run** (or press **Cmd+Enter** / **Ctrl+Enter**).
+5. Read the **Output** box (on the right on wide screens, or below the editor on narrow screens).
 
-### On your computer
+### In the Echo IDE
+
+If you have [installed Echo](/getting-started/installation), you can also open the built-in desktop editor:
+
+```bash
+elang ide
+```
+
+Type or keep `say("Hello, Echo!");`, click **▶ Run** (or press **Cmd+R** / **Ctrl+R**), and read the **OUTPUT** pane below the editor. See the [Echo IDE guide](/getting-started/ide) for shortcuts and setup.
+
+### In the Terminal
 
 1. Save the line in a file named `hello.echo`.
 2. In Terminal, go to that folder.
@@ -69,7 +79,7 @@ Run it again. You just changed an Echo program.
 
 ## Semicolons are optional at a newline
 
-`say("Hello, Echo!")` runs with or without a trailing `;`. Add `;` when two statements share one line.
+`say("Hello, Echo!")` runs with or without a trailing `;`. Add `;` when two statements share one line, or before a line that starts with `[` or `(`.
 
 ## What you learned
 
@@ -78,8 +88,7 @@ Run it again. You just changed an Echo program.
 - Text goes in quotes.
 - A trailing `;` is optional when a newline ends the instruction.
 
-## Next
+## Related
 
-→ [Lesson 2 — Values and variables](/learn/values-and-variables)
-
-Also: [Choose your path](/start/choose-your-path) · [Common mistakes](/errors-diagnostics/common-mistakes)
+- [Choose your path](/start/choose-your-path)
+- [Common mistakes](/errors-diagnostics/common-mistakes)

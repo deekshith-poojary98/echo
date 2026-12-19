@@ -16,32 +16,43 @@ What you see → What it means → Why → How to fix → Try again
 
 ### What you see
 
-A message like: `Expected ;, got '...'` when two statements share one line.
+A message like `Expected ;, got '...'` when two statements share one line, or when the next line starts with `[` or `(`.
 
 ### What it means
 
-`;` is optional when a newline ends the statement. It is still required between statements on the same line.
+`;` is optional when a newline ends the statement. You still need `;`:
+- between two statements on the same line, and
+- at the end of a line when the **next** line starts with `[` (such as `[a: int] = xs`) or `(`, because Echo otherwise continues the previous expression as indexing or a call.
 
 ### Why it happened
 
-You wrote two statements on one line without `;`:
+You wrote two statements on one line without `;`, or started the next line with `[` / `(` without ending the previous line:
 
-```echo
+```echo error=E0001
 say("Hello, Echo!") say("Again")
+```
+
+```echo error=E0001
+xs: list = [1]
+[a: int] = xs
 ```
 
 ### How to fix
 
-Put the statements on separate lines, or add `;` between them:
+Put the statements on separate lines, or add `;` where needed:
 
 ```echo
 say("Hello, Echo!")
 say("Again")
+
+xs: list = [1];
+[a: int] = xs
+say(a)
 ```
 
 ### Try again
 
-Run the fixed program. You should see both lines.
+Run the fixed program. You should see all three lines (`Hello, Echo!`, `Again`, and `1`).
 
 ---
 
@@ -49,34 +60,37 @@ Run the fixed program. You should see both lines.
 
 ### What you see
 
-Something like: `Variable 'count' is not declared` (often **E1011**), with a hint to declare with a type.
+Something like `Cannot infer type for 'total'` (**E1011**) or `Variable 'count' is not defined` (**E1002**), with a hint to declare with a type.
 
 ### What it means
 
-You tried to assign to a name Echo has not been introduced to yet.
+Echo can infer a variable's type from a literal (`count = 1;`), but non-literal expressions and `null` need a declared type, and reading a name before introducing it always fails.
 
 ### Why it happened
 
-```echo
-count = 1;
+```echo error=E1011
+base: int = 1;
+total = base + 1;
 ```
 
 ### How to fix
 
-Declare it the first time, with a type:
+Declare it with a type the first time:
 
 ```echo
-count: int = 1;
+base: int = 1;
+total: int = base + 1;
 ```
 
 ### Try again
 
 ```echo
-count: int = 1;
-say(count);
+base: int = 1;
+total: int = base + 1;
+say(total);
 ```
 
-Should print `1`.
+Should print `2`.
 
 ---
 
@@ -92,7 +106,7 @@ The name was declared for one kind of value (for example `int`), but you gave it
 
 ### Why it happened
 
-```echo
+```echo error=E2001
 count: int = 1;
 count = "two";
 ```

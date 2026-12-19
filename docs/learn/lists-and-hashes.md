@@ -78,7 +78,3 @@ Lists start at `0`. For `[10, 20, 30]`, the last item is index `2`, not `3`. Ask
 ## Deeper (later)
 
 Full method lists (`map`, `filter`, `ensure`, …) live in [Lists (methods)](/core-concepts/lists) and [Hashes (methods)](/core-concepts/hashes).
-
-## Next
-
-→ [Lesson 7 — Strings](/learn/strings)

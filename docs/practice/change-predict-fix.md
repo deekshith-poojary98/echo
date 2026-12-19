@@ -107,7 +107,7 @@ while i <= 2 {
 
 ### 7. Missing semicolon
 
-```echo
+```echo error=E0001
 say("Hello, Echo!") say("Again")
 ```
 
@@ -123,28 +123,30 @@ say("Again")
 
 </details>
 
-### 8. Missing type on first use
+### 8. Missing type on a computed declaration
 
-```echo
-count = 1;
-say(count);
+```echo error=E1011
+base: int = 1;
+total = base + 1;
+say(total);
 ```
 
-**Task:** Declare `count` properly.
+**Task:** Declare `total` with a type (`int`), since Echo only infers types directly from literals.
 
 <details>
 <summary>Fixed</summary>
 
 ```echo
-count: int = 1;
-say(count);
+base: int = 1;
+total: int = base + 1;
+say(total);
 ```
 
 </details>
 
 ### 9. Missing braces
 
-```echo
+```echo error=E0001
 if true
     say("ok");
 ```
@@ -161,7 +163,3 @@ if true {
 </details>
 
 ---
-
-## Next
-
-→ [Small exercises](/practice/small-exercises)

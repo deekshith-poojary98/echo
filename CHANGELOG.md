@@ -2,29 +2,54 @@
 
 ## Unreleased
 
-Fixes for the blocking open QA-audit issues (#123, #125, #128–#131, #135, #138, #140).
+Fixes for the open QA-audit issues #123–#142.
 
 **Breaking changes**
 
 - The `echo` console script is no longer installed (#140). It shadowed `/bin/echo` for `env echo`, `xargs echo`, `run("echo", …)` and similar callers. Use `elang` or `echolang`. `--help` output now names `elang`.
+- Unknown string escapes are lex errors (**E0002**) instead of silently dropping the backslash (#141). The supported escapes are `\\`, `\"`, `\'`, `\n`, `\t`, `\r` and `\$`.
+- Commas are required between call arguments, list elements, hash pairs, parameters, class-construction fields and patterns (#124). A trailing comma is still allowed.
+- Builtins reject extra arguments with **E2604** (`push() expected at most 1 argument(s), got 2`) instead of ignoring them (#126).
 - Float `%` truncates toward zero like int `%` (`-7.0 % 2.0` is `-1.0`), on both runtimes (#130).
+- Module specifiers are case-sensitive on every filesystem; `import x from "DATA"` for `data.echo` is **E3002** (#137).
+- `rangeList`, `rangeListInclusive` and range values are limited to 10,000,000 elements (#133).
 
-Release note: the compiler now writes bytecode chunk **v3** (new `FREEZE` opcode). `echolang` and `echo-vm` must be released together; with an older `echo-vm`, `--runtime auto` uses the Python runtime and `--runtime native` reports **E3900**.
+Release note: the compiler now writes bytecode chunk **v3** (new `FREEZE` and `ITER_SNAPSHOT` opcodes). `echolang` and `echo-vm` must be released together; with an older `echo-vm`, `--runtime auto` uses the Python runtime and `--runtime native` reports **E3900**.
 
 Language and checker:
 
 - A class construction such as `P {x: 1}` is accepted inside call arguments, binary operands, list/hash elements, interpolation and `if` conditions (#123).
 - Standalone mutating builtins work: `push(xs, 1)`, `insertAt`, `pull`, `removeValue`, `order`, `merge`, `empty`, `ensure`, `take`, `take_last`, `wipe` (#125).
 - The static index check (**E2715**) no longer rejects valid programs after destructuring assignment or mutation through an alias (#135).
+- Assigning another member of a union inside a `type(x) == "…"` guard is accepted; narrowing then follows the assigned value (#136).
+- `foreach` iterating a snapshot is documented and identical on both runtimes (#142).
 
 Native VM:
 
 - Values bound with `const` stay frozen through aliases, parameters and destructuring: in-place mutation aborts with **E3203** on both runtimes (#129).
+- `foreach` walks a snapshot of the list or hash keys, so mutating the collection in the body cannot loop forever (#142).
+- Floats print like the Python runtime (`1.5e+20`, `1e-07`) (#132).
 - `+` on two lists, `i64::MIN` division and modulo, and float `%` match the Python runtime (#128, #130, #131).
+
+Diagnostics:
+
+- Runtime type errors name Echo types (`hash`, `null`, `fn`, `P`) instead of Python classes (#127).
+- `base64Decode` reports invalid input and non-UTF-8 payloads in Echo wording with **E2854** on both runtimes (#134).
+- `rangeList` over the limit is a located error; earlier output is flushed first (#133).
 
 Language server:
 
 - A malformed message, bad position or non-string text no longer ends `elang lsp`. Bad JSON gets `-32700`, bad parameters `-32602`, handler failures `-32603`; notifications are logged to stderr (#138).
+- Positions are converted between UTF-16 code units (LSP) and code points (Echo), so hover, go-to-definition and diagnostics stay correct after emoji (#139).
+
+Documentation and site:
+
+- Documented the `[` and `(` newline-continuation rule across README, language contract, guides, and troubleshooting, and added `;` hints to parser/analyzer diagnostics when a new line starts with `[` or `(` (#150).
+- Fixed untyped destructuring example in `variables-and-types.md` (#151), aligned Lesson 1 with the browser playground (#158), and added an Echo IDE guide (`getting-started/ide.md`) (#155).
+- Removed unused VitePress configuration and npm lockfiles, keeping `docs/classic/` as the single static HTML pipeline synced by `tools/sync_builtins.py` (#153).
+- Reorganized sidebar navigation (`Start`, `Learn`, `Guides`, `Language`, `Library`, `Diagnostics`, `Project`), excluded internal notes and archive stubs from the published site, and added co-documented `#` anchors on library pages (#152, #161).
+- Redesigned the classic docs experience with a new-user landing page, `404.html`, self-hosted variable fonts, client-side search (`/` or `Cmd`/`Ctrl+K`), mobile drawer navigation, collapsible sidebar sections, copy & **Run** buttons on code blocks, sticky right-hand table of contents, Previous/Next links, and a side-by-side playground with line numbers and `?code=` deep links (#159, #160, #161).
+- Added CI verification (`tests/test_docs_examples.py`) for all published `echo` code blocks, expected error codes, and internal site links/anchors (#154).
 
 ## 3.1.1 - 2026-12-19
 

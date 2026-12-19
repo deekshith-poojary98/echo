@@ -63,7 +63,7 @@ City: Oslo
 
 This fails (missing `}`):
 
-```echo
+```echo error=E0002
 say("Hello ${name");
 ```
 
@@ -72,7 +72,3 @@ Close the `${` with `}`.
 ## Deeper (later)
 
 `format`, escapes, and triple-quoted blocks are in [Strings and Interpolation (full)](/getting-started/strings-and-interpolation).
-
-## Next
-
-→ [Lesson 8 — Organizing programs](/learn/modules)

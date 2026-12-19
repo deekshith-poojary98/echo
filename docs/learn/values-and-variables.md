@@ -123,7 +123,3 @@ count: int = 1;
 ## Deeper (later)
 
 Unions, destructuring, `const`, `dynamic`, and class types are covered in [Variables and Types (full)](/getting-started/variables-and-types). Skip that until you finish the Learn path.
-
-## Next
-
-→ [Lesson 3 — Making decisions](/learn/making-decisions)

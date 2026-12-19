@@ -56,6 +56,6 @@ say(nums);
 
 ## See Also
 
-- [Built-in Methods](/standard-library/built-in-methods)
+- [Library index](/library/index)
 - [Operators](/reference/operators)
 - [Lists in Practice](/examples/lists-in-practice)

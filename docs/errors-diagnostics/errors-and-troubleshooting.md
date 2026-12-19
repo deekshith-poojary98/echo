@@ -41,6 +41,27 @@ Runtime failures that still abort as Echo errors:
 
 ## Codes worth knowing
 
+Core syntax, checker, indexing, and native VM codes:
+
+| Code | Surface |
+| --- | --- |
+| `E0001` | Syntax error — missing `;`, `,`, `)`, `]`, `}`, or unexpected token |
+| `E0002` | Lexer error — unterminated string/comment or unknown escape sequence (`\\`, `\"`, `\'`, `\n`, `\t`, `\r`, `\$` are supported) |
+| `E1001` | Duplicate declaration of a name in the same scope |
+| `E1002` | Reading a variable or function name that is not defined |
+| `E1011` | Assigning to a variable that has not been declared yet |
+| `E2001` | Type mismatch on declaration, assignment, argument, or return |
+| `E2003` | Assigning to an outer variable inside `fn` without `use mut` |
+| `E2101` | Invalid operand types for `+` or binary arithmetic |
+| `E2604` | Wrong number of arguments to a function or builtin |
+| `E2702` | Invalid range bounds or zero step (`by 0`) |
+| `E2711` | Missing hash key on `h[key]` |
+| `E2715` | List or string index out of range (checked statically for known-size constants, otherwise at runtime) |
+| `E2797` | Maximum call recursion depth exceeded |
+| `E2807` | Unknown or disallowed keyword argument on a builtin |
+| `E3900` | Installed `echo-vm` bytecode chunk version does not match `echolang` (`--runtime auto` falls back to Python) |
+| `E3901` | Construct not supported by the native compiler (`--runtime auto` falls back to Python) |
+
 `fail(message)` always aborts (`E2825`). `assert(cond, message)` aborts when `cond` is falsy (`E2819`). Same diagnostic shape.
 
 `expect(cond, message)` requires a `bool` (`E2826`). `expectEq` / `expectNeq` use Echo `==` (`E2827` / `E2828`).
@@ -95,8 +116,8 @@ Destructuring: length mismatch **E3205**; list pattern on non-list **E3206**; ha
 
 ## Example
 
-```echo
-count = 1;
+```echo error=E1002
+say(count);
 ```
 
 Name error: `count` was never declared.

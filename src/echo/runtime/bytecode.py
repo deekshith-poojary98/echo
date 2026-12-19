@@ -100,6 +100,7 @@ class Op(IntEnum):
     GET_KEY = 0x85  # u32 key const — hash/instance destructuring read (replaces top)
     CHECK_LOCAL = 0x86  # u16 slot + CHECK_TYPE operands — type check of a local
     FREEZE = 0x87  # freeze the list/hash/instance on top of the stack (const bindings; peek)
+    ITER_SNAPSHOT = 0x88  # replace a list/hash on the stack by a list copy of its items/keys (foreach)
     ABORT = 0x7F
 
 

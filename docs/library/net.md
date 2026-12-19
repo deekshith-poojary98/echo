@@ -27,12 +27,12 @@ Also documents: `httpPost`.
 
 **Example:**
 
-```echo
+```echo check
+import httpGet from "std/http";
 import httpPost from "std/http";
 resp: hash = httpGet("https://example.com/", { Accept: "application/json" });
 say(resp["status"]);
 created: hash = httpPost("https://example.com/items", "hello", { "Content-Type": "text/plain" });
-import httpGet from "std/http";
 ```
 
 **See also:** [`httpPost`](#httpPost)
@@ -58,7 +58,7 @@ Also documents: `httpPostOr`.
 
 **Example:**
 
-```echo
+```echo check
 import httpGetOr from "std/http";
 resp: dynamic = httpGetOr("https://example.com/", { status: 0, body: "", headers: {} });
 ```
@@ -86,7 +86,7 @@ Also documents: `httpRedirect`.
 
 **Example:**
 
-```echo
+```echo check
 import httpOk from "std/http";
 import httpGetOr from "std/http";
 resp: dynamic = httpGetOr("https://example.com/", { status: 0, body: "", headers: {} });
@@ -196,7 +196,7 @@ Also documents: `base64Decode`.
 
 **Notes:** Encode / decode a UTF-8 string as standard Base64 (stdlib `base64`). Method form works on strings. Also importable from `"std/base64"` (**2.0.4**; prelude names remain).
 
-Bad types or invalid Base64 text → **E2854**.
+Bad types or invalid Base64 text → **E2854**. `base64Decode` returns a `str`, so the decoded bytes must be valid UTF-8; binary payloads abort with **E2854** (`base64Decode() result is not valid UTF-8 text (byte 0xFF at offset 0)`).
 
 **Example:**
 

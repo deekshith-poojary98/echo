@@ -155,7 +155,7 @@ Variadic builtins (`say`, `eprint`, `format`, `pathJoin`) have type
 
 ### `return` without a return type — E1009
 
-```echo
+```echo error=E1009
 fn f() { return; }
 ```
 
@@ -167,7 +167,7 @@ fn f() -> void { return; }
 
 ### Assigning an outer variable without `use mut` — E2003
 
-```echo
+```echo error=E2003
 count: int = 0;
 
 fn bump() {
@@ -181,7 +181,7 @@ Reading `count` would work; assigning it needs `use mut count;` inside the funct
 
 ### `use` alone does not allow assignment
 
-```echo
+```echo error=E2003
 count: int = 0;
 
 fn bump() {
@@ -194,7 +194,7 @@ Still **E2003**. Only `use mut count;` permits the assignment.
 
 ### Keyword args on variadic builtins — E2601
 
-```echo
+```echo error=E2601
 say(msg: "hi");
 ```
 
@@ -207,5 +207,5 @@ Fails with **E2601** (`say` is variadic and does not take keyword arguments).
 ## Related
 
 - [Scope, use, and watch](/core-concepts/scope-use-watch)
-- [Built-in Methods](/standard-library/built-in-methods)
+- [Library index](/library/index)
 - [Errors and Troubleshooting](/errors-diagnostics/errors-and-troubleshooting)

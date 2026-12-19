@@ -200,9 +200,9 @@ elang examples/language_feature_smoke.echo
 - `elang builtins` / `elang builtins --count`
 - `elang std` / `elang std --exports`
 - `elang lsp`
-- `elang ide` / `elang ide path/to/file.echo` — desktop editor (edit → Run → output)
+- `elang ide` / `elang ide path/to/file.echo` — desktop editor ([Echo IDE](/getting-started/ide))
 
-No path on `elang` / `echolang` / `echo` alone starts the REPL (see [CLI and Execution Model](/reference/cli-and-execution-model)).
+No path on `elang` or `echolang` starts the REPL (see [CLI and Execution Model](/reference/cli-and-execution-model)).
 
 Optional checks after install:
 
@@ -215,6 +215,8 @@ elang std
 
 ## See also
 
+- [Quick Start](/getting-started/quick-start)
+- [Echo IDE](/getting-started/ide)
 - [Choose your path](/start/choose-your-path)
 - [Lesson 1 — Your first program](/learn/first-program)
 - [Common mistakes](/errors-diagnostics/common-mistakes)

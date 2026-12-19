@@ -9,7 +9,7 @@ Writes:
   - docs/reference/builtin-inventory.md
   - docs/reference/std-inventory.md
   - echo-syntax-highlighter/syntaxes/echo.tmLanguage.json (builtins match)
-  - docs/.vitepress/theme/echoLanguage.ts (BUILTINS set)
+  - docs/classic/echo-highlight.js (BUILTINS map)
 
 Usage:
   python tools/sync_builtins.py          # write
@@ -33,7 +33,7 @@ from echo.std import list_std_inventory, std_root  # noqa: E402
 INVENTORY_PATH = REPO_ROOT / "docs" / "reference" / "builtin-inventory.md"
 STD_INVENTORY_PATH = REPO_ROOT / "docs" / "reference" / "std-inventory.md"
 GRAMMAR_PATH = REPO_ROOT / "echo-syntax-highlighter" / "syntaxes" / "echo.tmLanguage.json"
-PLAYGROUND_PARSER_PATH = REPO_ROOT / "docs" / ".vitepress" / "theme" / "echoLanguage.ts"
+PLAYGROUND_PARSER_PATH = REPO_ROOT / "docs" / "classic" / "echo-highlight.js"
 
 INVENTORY_HEADER = """\
 ---
@@ -148,15 +148,24 @@ def render_grammar_match(names: list[str]) -> str:
     return r"\b(" + "|".join(names) + r")\b"
 
 
-def render_ts_builtins(names: list[str]) -> str:
-    body = ",\n".join(f"  '{name}'" for name in names)
+def render_js_builtins(names: list[str]) -> str:
+    lines: list[str] = []
+    row: list[str] = []
+    for name in names:
+        entry = f"{name}: 1"
+        if row and sum(len(part) for part in row) + 2 * len(row) + len(entry) > 74:
+            lines.append("    " + ", ".join(row) + ",")
+            row = [entry]
+        else:
+            row.append(entry)
+    if row:
+        lines.append("    " + ", ".join(row))
+    body = "\n".join(lines)
     return (
-        "// Keep in sync with BUILTIN_NAMES in src/echo/runtime/builtins.py\n"
-        "// (and echo-syntax-highlighter/syntaxes/echo.tmLanguage.json).\n"
-        "// Prefer: python tools/sync_builtins.py\n"
-        "const BUILTINS = new Set([\n"
-        f"{body},\n"
-        "])"
+        "  // Keep aligned with src/echo/runtime/builtins.py via tools/sync_builtins.py\n"
+        "  var BUILTINS = {\n"
+        f"{body}\n"
+        "  };"
     )
 
 
@@ -175,13 +184,13 @@ def update_grammar(names: list[str], *, write: bool) -> bool:
 def update_playground_parser(names: list[str], *, write: bool) -> bool:
     source = PLAYGROUND_PARSER_PATH.read_text(encoding="utf-8")
     pattern = re.compile(
-        r"// Keep in sync with BUILTIN_NAMES.*?\nconst BUILTINS = new Set\(\[.*?\]\)",
+        r"  // Keep[^\n]*builtins\.py[^\n]*\n  var BUILTINS = \{.*?\n  \};",
         re.S,
     )
-    expected_block = render_ts_builtins(names)
+    expected_block = render_js_builtins(names)
     match = pattern.search(source)
     if match is None:
-        raise RuntimeError(f"BUILTINS set not found in {PLAYGROUND_PARSER_PATH}")
+        raise RuntimeError(f"BUILTINS map not found in {PLAYGROUND_PARSER_PATH}")
     if match.group(0) == expected_block:
         return False
     if write:

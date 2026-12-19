@@ -95,4 +95,4 @@ So docs do not oversell the language, and so shipped work is not mistaken for mi
 
 ## Where next work is tracked
 
-See [Failure model](/failure-model), [Roadmap](/project/roadmap), and [priority](/project/priority).
+See [Failure model](/failure-model), [Roadmap](/project/roadmap), and [`docs/project/priority.md`](https://github.com/deekshith-poojary98/echo/blob/main/docs/project/priority.md).
