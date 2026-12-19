@@ -31,6 +31,7 @@ class ModuleResolver:
             return self._resolve_std(module_name, parts)
         importer = Path(importer_path).expanduser()
         candidate = importer.parent.joinpath(*parts).with_suffix(".echo")
+        self._require_exact_case(importer.parent, parts, module_name)
         if not candidate.is_file():
             looked = self._looked_for_label(importer, candidate)
             raise ModuleResolveError(
@@ -38,14 +39,14 @@ class ModuleResolver:
                 code="E3002",
                 help_text=f"looked for {looked}",
             )
-        self._require_exact_case(importer.parent, parts, module_name)
         return self.canonicalize(candidate)
 
     def _require_exact_case(self, base: Path, parts: list[str], module_name: str) -> None:
         """Specifiers are case-sensitive on every OS.
 
         macOS and Windows would otherwise open `DATA.echo` for `"data"` and key the module
-        cache by the spelling used, loading the same file twice.
+        cache by the spelling used, loading the same file twice. Runs before the existence
+        check so case-sensitive filesystems report the same hint.
         """
         cursor = base
         last = len(parts) - 1
