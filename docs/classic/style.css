@@ -65,7 +65,7 @@ html[data-theme="light"] {
   --display: "Source Serif 4", Georgia, serif;
   --sidebar-w: 16.5rem;
   --toc-rail-w: 14.5rem;
-  --content-max: 47rem;
+  --content-max: 60rem;
   --header-h: 3.45rem;
   color-scheme: light;
 }
@@ -291,6 +291,7 @@ html[data-theme="dark"] #theme-toggle .icon-moon {
   position: sticky;
   top: var(--header-h);
   flex: 0 0 var(--sidebar-w);
+  height: calc(100vh - var(--header-h));
   max-height: calc(100vh - var(--header-h));
   overflow-y: auto;
   padding: 1rem 0.9rem 2rem 1.1rem;
@@ -427,6 +428,7 @@ html[data-theme="dark"] #theme-toggle .icon-moon {
     position: sticky;
     top: var(--header-h);
     flex: 0 0 var(--toc-rail-w);
+    margin-left: auto;
     max-height: calc(100vh - var(--header-h));
     overflow-y: auto;
     padding: 1.75rem 1.25rem 2rem 0.5rem;
@@ -1338,6 +1340,7 @@ html[data-theme="dark"] .playground button#run {
     bottom: 0;
     z-index: 30;
     width: min(18.5rem, 86vw);
+    height: auto;
     max-height: none;
     border-right: 1px solid var(--line);
     box-shadow: 0 12px 32px rgba(0, 0, 0, 0.25);
