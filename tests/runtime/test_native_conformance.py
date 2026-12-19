@@ -130,6 +130,51 @@ for i: int in 0...10 by 3 {
 """,
     ),
     (
+        "for_negative_step_inclusive",
+        """
+for i: int in 3..0 by -1 {
+  say(i);
+}
+""",
+    ),
+    (
+        "for_negative_step_exclusive",
+        """
+for i: int in 5...0 by -2 {
+  say(i);
+}
+""",
+    ),
+    (
+        "for_negative_step_empty",
+        """
+for i: int in 0..3 by -1 {
+  say(i);
+}
+say("done");
+""",
+    ),
+    (
+        "for_negative_step_continue",
+        """
+for i: int in 3..0 by -1 {
+  if i == 2 { continue; }
+  say(i);
+}
+""",
+    ),
+    (
+        "for_countdown_fn",
+        """
+fn countdown(start: int) {
+  for i: int in start..0 by -1 {
+    say(i);
+  }
+}
+countdown(3);
+""",
+    ),
+    (
         "fn_call_return",
         """
 fn add(a: int, b: int) -> int {
@@ -479,6 +524,32 @@ def test_native_runtime_error_maps_missing_hash_key():
     )
     assert error.code == "E2711"
     assert error.message == "Key 'b' not found in hash"
+
+
+def test_native_runtime_error_maps_for_by_zero():
+    from echo.runtime.native import _native_runtime_error
+
+    error = _native_runtime_error(
+        "for-loop step 'by 0' is not allowed (line 1)",
+        "<t>",
+        "for i: int in 0..3 by 0 { say(i); }\n",
+    )
+    assert error.code == "E2702"
+    assert "by 0" in error.message
+
+
+@require_vm
+def test_native_for_by_zero_is_e2702():
+    from echo.errors import EchoRuntimeError
+    from echo.runtime.native import run_native_source
+
+    with pytest.raises(EchoRuntimeError) as exc:
+        run_native_source(
+            "for i: int in 0..3 by 0 { say(i); }\n",
+            host=Host(require_std=True),
+        )
+    assert exc.value.code == "E2702"
+    assert "by 0" in exc.value.message
 
 
 @require_vm
