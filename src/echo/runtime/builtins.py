@@ -3,6 +3,7 @@ from __future__ import annotations
 import math
 import random
 import struct
+import sys
 import time
 from pathlib import Path
 
@@ -586,6 +587,50 @@ def standalone_min_args(name: str) -> int | None:
     return STANDALONE_MIN_ARGS.get(name)
 
 
+_VARIADIC_BUILTINS = frozenset({"say", "eprint", "format", "pathJoin"})
+
+
+def builtin_max_args(name: str, has_target: bool) -> int | None:
+    """Most positional arguments `name` accepts (receiver excluded for the method form).
+
+    None means unbounded: variadic builtins and names this table does not describe.
+    """
+    if name in _VARIADIC_BUILTINS:
+        return None
+    if has_target:
+        params = BUILTIN_PARAMS.get(name)
+        if params is not None:
+            return len(params)
+        required = STANDALONE_MIN_ARGS.get(name)
+        return required - 1 if required else None
+    standalone = STANDALONE_PARAMS.get(name)
+    if standalone is not None:
+        return len(standalone)
+    required = STANDALONE_MIN_ARGS.get(name)
+    if required is not None:
+        return required
+    if name in MUTATING_METHODS:
+        params = BUILTIN_PARAMS.get(name)
+        return len(params) + 1 if params is not None else None
+    return None
+
+
+def check_builtin_arity(
+    name: str, count: int, has_target: bool, location: SourceLocation | None = None
+) -> None:
+    """Reject calls that pass more arguments than the builtin's signature has."""
+    maximum = builtin_max_args(name, has_target)
+    if maximum is None or count <= maximum:
+        return
+    if maximum == 0:
+        raise ArgumentError(f"{name}() takes no arguments", location, code="E2807")
+    raise ArgumentError(
+        f"{name}() expected at most {maximum} argument(s), got {count}",
+        location,
+        code="E2604",
+    )
+
+
 def resolve_builtin_args(method: str, args: list, has_target: bool, location: SourceLocation | None = None) -> list:
     has_keyword = any(getattr(arg, "name", None) for arg in args)
     if not has_keyword:
@@ -855,6 +900,11 @@ def _range_bound(value: object, method: str, location: SourceLocation | None = N
     )
 
 
+# Largest list `rangeList` / `a..b` as a value may build (about 0.4 GB of Python ints).
+MAX_RANGE_ITEMS = 10_000_000
+_RANGE_FLUSH_THRESHOLD = 1_000_000
+
+
 def do_range_list(
     start: object,
     end: object,
@@ -886,6 +936,17 @@ def do_range_values(
     if stride == 0:
         raise EchoRuntimeError("range step 'by 0' is not allowed", location, code="E2702")
     count = _range_count(begin, finish, stride, inclusive)
+    if count > MAX_RANGE_ITEMS:
+        name = f"{method}() " if method else "range "
+        raise EchoRuntimeError(
+            f"{name}range is too large: it would create {count} elements (limit {MAX_RANGE_ITEMS})",
+            location,
+            help_text="Loop with `for i: int in a...b` instead of building a list.",
+            code="E2843" if method is not None else "E2702",
+        )
+    if count > _RANGE_FLUSH_THRESHOLD:
+        # Output printed so far must survive even if building the list is slow.
+        sys.stdout.flush()
     try:
         # Materializing via repeated append hid OverflowError: a bound such as
         # 10**19 is a valid Echo int, but the list length cannot fit in an

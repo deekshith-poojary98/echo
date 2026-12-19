@@ -98,6 +98,8 @@ zs: list = 0...10 by 2;
 
 **Aborts:** type mismatch on an element; errors from the body; invalid iterable type.
 
+**Snapshot rule:** `foreach` walks a **snapshot** taken when the loop starts (the list's items, or the hash's keys). Changing the collection in the body does not change which items are visited and is never an error: pushing onto the list does not extend the loop, and removing or adding hash entries does not skip keys or raise. Both runtimes behave this way. The snapshot is shallow, so mutating an item that is itself a list or hash is visible in later iterations.
+
 **Example:**
 
 ```echo
@@ -105,6 +107,10 @@ nums: list = [1, 2, 3];
 foreach n: int in nums {
     say(n);
 }
+
+xs: list = [1, 2, 3];
+foreach v: int in xs { xs.push(v) }
+say(xs);    // [1, 2, 3, 1, 2, 3]: three iterations, then the loop ends
 ```
 
 ---

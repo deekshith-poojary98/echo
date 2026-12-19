@@ -28,3 +28,5 @@ class Symbol:
     builtin: bool = False
     imported: bool = False
     const: bool = False
+    # Declared type this binding was narrowed from by a `type(x) == "..."` guard.
+    refined_from: TypeAnnotation | None = None
