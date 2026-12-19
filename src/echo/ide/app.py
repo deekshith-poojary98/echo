@@ -257,29 +257,41 @@ class Tooltip:
 
 
 class Explorer(tk.Frame):
-    """Folder tree in the sidebar. Click a file to open it, a folder to expand it."""
+    """Folder tree in the sidebar, drawn on a canvas so icons stay crisp vectors.
 
-    CLOSED, OPENED, FILE = "▸  ", "▾  ", "    "
-    _LOADING = "::loading"
+    Click a file to open it, a folder to expand it. Arrow keys move, Right/Left
+    expand/collapse, Enter activates.
+    """
+
+    ROW = 26
+    INDENT_PX = 16
+    FOLDER = "#e0b45a"
+    FOLDER_OPEN = "#f2cc7e"
+    PAGE = "#8b95a9"
+    DATA = "#e8a24c"
 
     def __init__(self, master: tk.Misc, app: EchoIdeApp) -> None:
         super().__init__(master, bg=Palette.surface, width=250)
         self._app = app
         self.folder: Path | None = None
+        self._expanded: set[Path] = set()
+        self._listing: dict[Path, list[Path]] = {}
+        self._rows: list[tuple[Path, int, bool]] = []  # (path, depth, is_dir)
+        self._selected: Path | None = None
+        self._hover: int | None = None
+        self._font = tkfont.Font(master, font=app._ui)
 
         header = tk.Frame(self, bg=Palette.surface)
         header.pack(side=tk.TOP, fill=tk.X, padx=(14, 10), pady=(10, 2))
         tk.Label(
             header, text="EXPLORER", bg=Palette.surface, fg=Palette.muted, font=app._ui_small
         ).pack(side=tk.LEFT)
-        self.refresh_button = FlatButton(
+        FlatButton(
             header, "↻", self.refresh, font=app._ui, padx=7, pady=1, tooltip="Refresh"
-        )
-        self.refresh_button.pack(side=tk.RIGHT)
-        self.new_button = FlatButton(
+        ).pack(side=tk.RIGHT)
+        FlatButton(
             header, "+", self._new_file, font=app._ui_bold, padx=8, pady=1, tooltip="New file"
-        )
-        self.new_button.pack(side=tk.RIGHT, padx=(0, 4))
+        ).pack(side=tk.RIGHT, padx=(0, 4))
 
         self.folder_label = tk.Label(
             self, text="", bg=Palette.surface, fg=Palette.text, font=app._ui_bold, anchor="w"
@@ -289,11 +301,7 @@ class Explorer(tk.Frame):
         # Empty state: shown until a folder is opened.
         self.empty = tk.Frame(self, bg=Palette.surface)
         tk.Label(
-            self.empty,
-            text="No folder open",
-            bg=Palette.surface,
-            fg=Palette.muted,
-            font=app._ui,
+            self.empty, text="No folder open", bg=Palette.surface, fg=Palette.muted, font=app._ui
         ).pack(pady=(24, 4))
         tk.Label(
             self.empty,
@@ -306,44 +314,33 @@ class Explorer(tk.Frame):
         FlatButton(self.empty, "Open Folder…", app._open_folder, font=app._ui, primary=True).pack()
 
         self.body = tk.Frame(self, bg=Palette.surface)
-        style = ttk.Style(self)
-        style.configure(
-            "Echo.Treeview",
-            background=Palette.surface,
-            fieldbackground=Palette.surface,
-            foreground=Palette.muted,
-            borderwidth=0,
-            relief="flat",
-            rowheight=app._ui[1] * 2 + 4,
-            font=app._ui,
+        self.canvas = tk.Canvas(
+            self.body,
+            bg=Palette.surface,
+            highlightthickness=0,
+            bd=0,
+            takefocus=True,
+            yscrollincrement=self.ROW,
         )
-        style.map(
-            "Echo.Treeview",
-            background=[("selected", Palette.selection)],
-            foreground=[("selected", Palette.text)],
+        self._scrollbar = ttk.Scrollbar(
+            self.body, orient=tk.VERTICAL, style="Echo.Vertical.TScrollbar", command=self.canvas.yview
         )
-        # No +/- indicator or icon: the chevron lives in the item text.
-        style.layout(
-            "Echo.Treeview.Item",
-            [("Treeitem.padding", {"sticky": "nswe", "children": [("Treeitem.text", {"sticky": "w"})]})],
-        )
-        style.layout("Echo.Treeview", [("Treeview.treearea", {"sticky": "nswe"})])
-        self.tree = ttk.Treeview(
-            self.body, style="Echo.Treeview", show="tree", selectmode="browse", takefocus=True
-        )
-        self.tree.column("#0", stretch=True, minwidth=120)
-        scrollbar = ttk.Scrollbar(
-            self.body, orient=tk.VERTICAL, style="Echo.Vertical.TScrollbar", command=self.tree.yview
-        )
-        self.tree.configure(yscrollcommand=scrollbar.set)
-        scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
-        self.tree.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=(6, 0))
-        self.tree.tag_configure("echo", foreground=Palette.accent_hi)
-        self.tree.tag_configure("dir", foreground=Palette.text)
-        self.tree.bind("<<TreeviewOpen>>", self._on_open)
-        self.tree.bind("<<TreeviewClose>>", self._on_close)
-        self.tree.bind("<ButtonRelease-1>", self._on_click)
-        self.tree.bind("<Return>", self._on_return)
+        self.canvas.configure(yscrollcommand=self._on_scroll)
+        self._scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
+        self.canvas.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+
+        self.canvas.bind("<Configure>", lambda _e: self._draw())
+        self.canvas.bind("<Button-1>", self._on_click)
+        self.canvas.bind("<Motion>", self._on_motion)
+        self.canvas.bind("<Leave>", self._on_leave)
+        self.canvas.bind("<MouseWheel>", self._on_wheel)
+        self.canvas.bind("<Button-4>", lambda _e: self.canvas.yview_scroll(-3, "units"))
+        self.canvas.bind("<Button-5>", lambda _e: self.canvas.yview_scroll(3, "units"))
+        self.canvas.bind("<Up>", lambda _e: self._move(-1))
+        self.canvas.bind("<Down>", lambda _e: self._move(1))
+        self.canvas.bind("<Right>", lambda _e: self._expand_selected(True))
+        self.canvas.bind("<Left>", lambda _e: self._expand_selected(False))
+        self.canvas.bind("<Return>", lambda _e: self._activate_selected())
 
         self.set_folder(None)
 
@@ -351,7 +348,9 @@ class Explorer(tk.Frame):
 
     def set_folder(self, folder: Path | None) -> None:
         self.folder = folder
-        self.tree.delete(*self.tree.get_children())
+        self._expanded.clear()
+        self._listing.clear()
+        self._selected = None
         if folder is None:
             self.folder_label.configure(text="")
             self.body.pack_forget()
@@ -360,108 +359,239 @@ class Explorer(tk.Frame):
         self.folder_label.configure(text=folder.name or str(folder))
         self.empty.pack_forget()
         self.body.pack(fill=tk.BOTH, expand=True)
-        self._fill("", folder)
+        self._rebuild()
 
     def refresh(self) -> None:
         if self.folder is None:
             return
-        opened = {iid for iid in self._all_items() if self.tree.item(iid, "open")}
-        selected = self.tree.selection()
-        self.tree.delete(*self.tree.get_children())
-        self._fill("", self.folder)
-        for iid in sorted(opened, key=len):  # parents before children
-            if self.tree.exists(iid) and Path(iid).is_dir():
-                self._set_open(iid, True)
-        if selected and self.tree.exists(selected[0]):
-            self.tree.selection_set(selected[0])
+        self._listing.clear()
+        self._expanded = {path for path in self._expanded if path.is_dir()}
+        self._rebuild()
 
-    def _all_items(self, parent: str = "") -> list[str]:
-        found: list[str] = []
-        for iid in self.tree.get_children(parent):
-            found.append(iid)
-            found.extend(self._all_items(iid))
-        return found
+    def _children(self, directory: Path) -> list[Path]:
+        if directory not in self._listing:
+            self._listing[directory] = list_directory(directory)
+        return self._listing[directory]
 
-    def _fill(self, parent: str, directory: Path) -> None:
-        for entry in list_directory(directory):
-            iid = str(entry)
+    def _rebuild(self) -> None:
+        self._rows = []
+        if self.folder is not None:
+            self._walk(self.folder, 0)
+        self.canvas.configure(scrollregion=(0, 0, 1, max(len(self._rows), 1) * self.ROW))
+        self._draw()
+
+    def _walk(self, directory: Path, depth: int) -> None:
+        for entry in self._children(directory):
             try:
                 is_dir = entry.is_dir()
             except OSError:
                 is_dir = False
-            if is_dir:
-                self.tree.insert(parent, tk.END, iid=iid, text=self.CLOSED + entry.name, tags=("dir",))
-                self.tree.insert(iid, tk.END, iid=iid + self._LOADING, text="")
-            else:
-                tags = ("echo",) if entry.suffix == ".echo" else ()
-                self.tree.insert(parent, tk.END, iid=iid, text=self.FILE + entry.name, tags=tags)
+            self._rows.append((entry, depth, is_dir))
+            if is_dir and entry in self._expanded:
+                self._walk(entry, depth + 1)
 
-    def _set_open(self, iid: str, opened: bool) -> None:
-        loading = iid + self._LOADING
-        if opened and self.tree.exists(loading):
-            self.tree.delete(loading)
-            self._fill(iid, Path(iid))
-        self.tree.item(iid, open=opened)
-        name = Path(iid).name
-        self.tree.item(iid, text=(self.OPENED if opened else self.CLOSED) + name)
+    # ---------------------------------------------------------------- drawing
+
+    def _on_scroll(self, first: str, last: str) -> None:
+        self._scrollbar.set(first, last)
+        self._draw()
+
+    def _draw(self) -> None:
+        canvas = self.canvas
+        canvas.delete("all")
+        width = canvas.winfo_width()
+        if self.folder is not None and not self._rows:
+            canvas.create_text(
+                18, 14, anchor="w", text="Empty folder", fill=Palette.faint, font=self._app._ui_small
+            )
+            return
+        top = canvas.canvasy(0)
+        first = max(int(top // self.ROW), 0)
+        last = min(int((top + canvas.winfo_height()) // self.ROW) + 1, len(self._rows))
+        for index in range(first, last):
+            path, depth, is_dir = self._rows[index]
+            y = index * self.ROW
+            mid = y + self.ROW / 2
+            if path == self._selected:
+                canvas.create_rectangle(0, y, width, y + self.ROW, fill=Palette.selection, outline="")
+            elif index == self._hover:
+                canvas.create_rectangle(0, y, width, y + self.ROW, fill=Palette.surface_hi, outline="")
+            x = 10 + depth * self.INDENT_PX
+            if is_dir:
+                self._chevron(x + 5, mid, path in self._expanded)
+                self._folder_icon(x + 16, mid, path in self._expanded)
+            else:
+                self._file_icon(x + 16, mid, path)
+            canvas.create_text(
+                x + 38,
+                mid,
+                anchor="w",
+                text=path.name,
+                fill=Palette.text if is_dir or path.suffix == ".echo" else Palette.muted,
+                font=self._app._ui,
+            )
+
+    def _chevron(self, cx: float, cy: float, opened: bool) -> None:
+        if opened:
+            points = (cx - 3.5, cy - 2, cx + 3.5, cy - 2, cx, cy + 3)
+        else:
+            points = (cx - 2, cy - 3.5, cx - 2, cy + 3.5, cx + 3, cy)
+        self.canvas.create_polygon(points, fill=Palette.muted, outline="")
+
+    def _folder_icon(self, x: float, cy: float, opened: bool) -> None:
+        c = self.canvas
+        top = cy - 6
+        color = self.FOLDER_OPEN if opened else self.FOLDER
+        # Back panel with the tab, then the front face.
+        c.create_polygon(
+            x, top + 2, x + 5.5, top + 2, x + 7, top, x + 15, top, x + 15, top + 12, x, top + 12,
+            fill=self.FOLDER, outline="",
+        )  # fmt: skip
+        if opened:
+            c.create_polygon(
+                x + 2.5, top + 5, x + 17, top + 5, x + 14.5, top + 12, x, top + 12,
+                fill=color, outline="",
+            )  # fmt: skip
+        else:
+            c.create_rectangle(x, top + 4.5, x + 15, top + 12, fill=color, outline="")
+
+    def _file_icon(self, x: float, cy: float, path: Path) -> None:
+        c = self.canvas
+        suffix = path.suffix.lower()
+        if suffix == ".echo":
+            # The Echo mark itself, scaled to icon size.
+            scale = 14 / 128
+            for bx, by, height in EchoLogo.BARS:
+                cx = x + 0.5 + (bx + 8) * scale
+                c.create_line(
+                    cx, cy - 7 + (by + 8) * scale, cx, cy - 7 + (by + height - 8) * scale,
+                    width=16 * scale, capstyle=tk.ROUND, fill=Palette.accent_hi,
+                )  # fmt: skip
+            return
+        data = suffix in (".json", ".yaml", ".yml", ".toml", ".csv")
+        color = self.DATA if data else self.PAGE
+        top = cy - 7
+        c.create_polygon(
+            x + 1.5, top, x + 9, top, x + 13.5, top + 4.5, x + 13.5, top + 14, x + 1.5, top + 14,
+            fill="", outline=color, width=1.4,
+        )  # fmt: skip
+        c.create_polygon(x + 9, top, x + 9, top + 4.5, x + 13.5, top + 4.5, fill=color, outline=color)
+        if data:
+            # Square brackets mark structured data files.
+            for edge, tip in ((x + 4, x + 6), (x + 11, x + 9)):
+                c.create_line(tip, top + 6.5, edge, top + 6.5, edge, top + 12, tip, top + 12, fill=color, width=1)
+        else:
+            for offset in (7.5, 10, 12.5):
+                c.create_line(x + 4, top + offset, x + 11, top + offset, fill=color, width=1)
 
     # ----------------------------------------------------------------- events
 
-    def _on_open(self, _event: tk.Event) -> None:
-        iid = self.tree.focus()
-        if iid:
-            self._set_open(iid, True)
+    def _row_at(self, y: float) -> int | None:
+        index = int(self.canvas.canvasy(y) // self.ROW)
+        return index if 0 <= index < len(self._rows) else None
 
-    def _on_close(self, _event: tk.Event) -> None:
-        iid = self.tree.focus()
-        if iid:
-            self._set_open(iid, False)
+    def _on_motion(self, event: tk.Event) -> None:
+        index = self._row_at(event.y)
+        if index != self._hover:
+            self._hover = index
+            self.canvas.configure(cursor="hand2" if index is not None else "")
+            self._draw()
 
-    def _activate(self, iid: str) -> None:
-        path = Path(iid)
-        if path.is_dir():
-            self._set_open(iid, not self.tree.item(iid, "open"))
-        else:
-            self._app._open_from_explorer(path)
+    def _on_leave(self, _event: tk.Event) -> None:
+        if self._hover is not None:
+            self._hover = None
+            self._draw()
+
+    def _on_wheel(self, event: tk.Event) -> None:
+        delta = event.delta
+        units = -int(delta / 120) if abs(delta) >= 120 else (-1 if delta > 0 else 1)
+        self.canvas.yview_scroll(units, "units")
 
     def _on_click(self, event: tk.Event) -> None:
-        iid = self.tree.identify_row(event.y)
-        if iid:
-            self._activate(iid)
+        self.canvas.focus_set()
+        index = self._row_at(event.y)
+        if index is not None:
+            self._activate(self._rows[index][0])
 
-    def _on_return(self, _event: tk.Event) -> str:
-        selection = self.tree.selection()
-        if selection:
-            self._activate(selection[0])
+    def _activate(self, path: Path) -> None:
+        self._selected = path
+        if path.is_dir():
+            self._set_open(path, path not in self._expanded)
+        else:
+            self._draw()
+            self._app._open_from_explorer(path)
+
+    def _set_open(self, path: Path, opened: bool) -> None:
+        if opened:
+            self._expanded.add(path)
+        else:
+            self._expanded.discard(path)
+        self._rebuild()
+
+    def _selected_index(self) -> int | None:
+        for index, (path, _depth, _is_dir) in enumerate(self._rows):
+            if path == self._selected:
+                return index
+        return None
+
+    def _move(self, step: int) -> str:
+        if not self._rows:
+            return "break"
+        current = self._selected_index()
+        index = 0 if current is None else min(max(current + step, 0), len(self._rows) - 1)
+        self._selected = self._rows[index][0]
+        self._scroll_to(index)
+        self._draw()
         return "break"
+
+    def _expand_selected(self, opened: bool) -> str:
+        if self._selected is not None and self._selected.is_dir():
+            self._set_open(self._selected, opened)
+        return "break"
+
+    def _activate_selected(self) -> str:
+        if self._selected is not None:
+            self._activate(self._selected)
+        return "break"
+
+    def _scroll_to(self, index: int) -> None:
+        top = self.canvas.canvasy(0)
+        height = self.canvas.winfo_height()
+        row_top = index * self.ROW
+        if row_top < top:
+            self.canvas.yview_moveto(row_top / max(len(self._rows) * self.ROW, 1))
+        elif row_top + self.ROW > top + height:
+            target = row_top + self.ROW - height
+            self.canvas.yview_moveto(target / max(len(self._rows) * self.ROW, 1))
 
     # -------------------------------------------------------------- selection
 
     def select(self, path: Path | None) -> None:
         """Highlight ``path`` in the tree, expanding its parent folders."""
         if self.folder is None or path is None or not is_inside(path, self.folder):
-            self.tree.selection_set(())
+            self._selected = None
+            self._draw()
             return
         try:
-            parts = path.resolve().relative_to(self.folder.resolve()).parts
+            relative = path.resolve().relative_to(self.folder.resolve())
         except (ValueError, OSError):
             return
         current = self.folder
-        for part in parts[:-1]:
+        for part in relative.parts[:-1]:
             current = current / part
-            if self.tree.exists(str(current)):
-                self._set_open(str(current), True)
-        target = str(self.folder / Path(*parts)) if parts else None
-        if target and self.tree.exists(target):
-            self.tree.selection_set(target)
-            self.tree.see(target)
+            self._expanded.add(current)
+        target = self.folder / relative
+        self._selected = target
+        self._rebuild()
+        index = self._selected_index()
+        if index is not None:
+            self._scroll_to(index)
+            self._draw()
 
     def selected_directory(self) -> Path | None:
         """Folder to create a new file in: the selected folder, or the selected file's parent."""
-        selection = self.tree.selection()
-        if selection:
-            path = Path(selection[0])
-            return path if path.is_dir() else path.parent
+        if self._selected is not None:
+            return self._selected if self._selected.is_dir() else self._selected.parent
         return self.folder
 
     def _new_file(self) -> None:
