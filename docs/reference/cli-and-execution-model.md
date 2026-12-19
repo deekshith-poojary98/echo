@@ -143,7 +143,7 @@ elang ide
 elang ide hello.echo
 ```
 
-Opens a small Tk window: editor with line numbers and syntax highlighting, **Run**, output pane, Open/Save. Runs the buffer in-process (no save required for programs without `import`). Needs Tkinter (usual on macOS/Windows Python installers; on Homebrew: `brew install python-tk@3.13`, matching your Python version). Interactive `ask` / `readLine` are limited in v1 — prefer non-interactive programs. First argv token must be the word `ide`; `elang ide.echo` still runs that file. Full shortcuts and troubleshooting: [Echo IDE](/getting-started/ide).
+Opens a small Tk window: editor with line numbers and syntax highlighting, **Run** / **Stop**, output pane, New/Open/Save. Each run is a separate Python process (no save required for programs without `import`); saved files run with their own folder as the working directory. Needs Tkinter (usual on macOS/Windows Python installers; on Homebrew: `brew install python-tk@3.13`, matching your Python version). Output streams live, and `ask` / `readLine` show an input line under the output pane. First argv token must be the word `ide`; `elang ide.echo` still runs that file. Full shortcuts and troubleshooting: [Echo IDE](/getting-started/ide).
 
 ### List install-tree std modules
 

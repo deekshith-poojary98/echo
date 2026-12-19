@@ -42,6 +42,16 @@ Language server:
 - A malformed message, bad position or non-string text no longer ends `elang lsp`. Bad JSON gets `-32700`, bad parameters `-32602`, handler failures `-32603`; notifications are logged to stderr (#138).
 - Positions are converted between UTF-16 code units (LSP) and code points (Echo), so hover, go-to-definition and diagnostics stay correct after emoji (#139).
 
+Echo IDE:
+
+- `ask()` / `readLine()` no longer hang the IDE on "Running…". Output streams into the OUTPUT pane as it is produced, and an input line sits under the output while a program runs (Enter sends a line, Ctrl+D ends input).
+- Programs run in a separate process: **Run** becomes **Stop** (`Cmd/Ctrl+.`, `Shift+F5`) and ends infinite loops or programs waiting on input, the status shows a live timer, and saved files run with their own folder as the working directory.
+- Modern look: Echo logo (the docs-site bars mark) and version badge in the toolbar, rounded buttons, a file tab with an unsaved dot, a pill status badge, and the Echo icon as the window icon.
+- File explorer: **Open Folder…** (`Cmd/Ctrl+Shift+O`, or `elang ide <folder>`) adds a sidebar tree; click files to open them (with file-type icons and keyboard navigation), **+** creates a file, **↻** rescans, `Cmd/Ctrl+B` toggles it.
+- The OUTPUT panel collapses to its header bar (▾ button, `Cmd/Ctrl+J`, or click the title) and reopens on Run or on a failing run. New Help menu: Keyboard Shortcuts (`F1`), Documentation, About.
+- Failed runs highlight the error line in the editor (red gutter dot), and diagnostic `file:line:column` locations in the output are clickable.
+- Editor: four-space indentation matching `elang fmt`, block indent/outdent (Tab / Shift+Tab), smart Backspace, `}` auto-outdent, Enter between braces, Toggle Comment (`Cmd/Ctrl+/`), Go to Line (`Cmd/Ctrl+L`), zoom (`Cmd/Ctrl+=`, `-`, `0`), Clear Output (`Cmd/Ctrl+K`), Edit/View menus and toolbar tooltips with shortcuts.
+
 Documentation and site:
 
 - Documented the `[` and `(` newline-continuation rule across README, language contract, guides, and troubleshooting, and added `;` hints to parser/analyzer diagnostics when a new line starts with `[` or `(` (#150).

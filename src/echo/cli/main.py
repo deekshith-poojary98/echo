@@ -765,7 +765,7 @@ def _main_ide(argv: list[str]) -> int:
     parser.add_argument(
         "source",
         nargs="?",
-        help="Optional .echo file to open",
+        help="Optional .echo file or folder to open",
     )
     args = parser.parse_args(argv)
     try:

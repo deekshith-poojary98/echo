@@ -37,3 +37,121 @@ f();
     assert "nested too deeply" in result.stderr
     assert "E2797" in result.stderr
     assert "RecursionError" not in result.output
+
+
+def test_run_source_ask_reads_from_supplied_stdin():
+    import io
+
+    result = run_source(
+        'name: str = ask("Name: ");\nsay("Hi ${name}");\n',
+        stdin=io.StringIO("Ada\n"),
+    )
+    assert result.exit_code == 0
+    assert result.stdout == "Name: Hi Ada\n"
+
+
+def test_run_source_ask_without_stdin_reports_end_of_input_instead_of_hanging():
+    result = run_source('x: str = ask("> ");\nsay(x);\n')
+    assert result.exit_code == 1
+    assert "E2824" in result.stderr
+
+
+def test_run_source_streams_output_as_it_is_produced():
+    chunks: list[str] = []
+    result = run_source('say("one");\nsay("two");\n', on_stdout=chunks.append)
+    assert result.exit_code == 0
+    assert "".join(chunks) == result.stdout == "one\ntwo\n"
+    assert len(chunks) >= 2
+
+
+def test_bank_account_example_runs_with_scripted_input():
+    import io
+    from pathlib import Path
+
+    path = Path(__file__).resolve().parents[2] / "examples" / "bank_account.echo"
+    result = run_source(
+        path.read_text(encoding="utf-8"),
+        path=path,
+        stdin=io.StringIO("deposit\n50\nbalance\nexit\n"),
+    )
+    assert result.exit_code == 0, result.stderr
+    assert "Deposited $50.0." in result.stdout
+    assert "Goodbye." in result.stdout
+
+
+def test_ide_child_process_reads_piped_input_and_reports_exit_code(tmp_path):
+    import subprocess
+    import sys
+
+    source = tmp_path / "prog.echo"
+    source.write_text('name: str = ask("Name: ");\nsay("Hi ${name}");\nexit(3);\n', encoding="utf-8")
+    completed = subprocess.run(
+        [sys.executable, "-m", "echo.ide.child", str(source), "<ide>"],
+        input="Ada\n",
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=60,
+    )
+    assert completed.stdout == "Name: Hi Ada\n"
+    assert completed.returncode == 3
+
+
+def test_ide_child_process_reports_diagnostics_on_stderr(tmp_path):
+    import subprocess
+    import sys
+
+    source = tmp_path / "bad.echo"
+    source.write_text("say(missing);\n", encoding="utf-8")
+    completed = subprocess.run(
+        [sys.executable, "-m", "echo.ide.child", str(source), "<ide>"],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=60,
+    )
+    assert completed.returncode == 1
+    assert "--> <ide>:1:5" in completed.stderr
+
+
+def test_explorer_lists_folders_first_and_hides_dotfiles(tmp_path):
+    from echo.ide.files import list_directory
+
+    (tmp_path / "zeta").mkdir()
+    (tmp_path / "alpha").mkdir()
+    (tmp_path / ".git").mkdir()
+    (tmp_path / "__pycache__").mkdir()
+    (tmp_path / "b.echo").write_text("")
+    (tmp_path / "A.echo").write_text("")
+    (tmp_path / ".env").write_text("")
+    names = [entry.name for entry in list_directory(tmp_path)]
+    assert names == ["alpha", "zeta", "A.echo", "b.echo"]
+
+
+def test_explorer_lists_missing_directory_as_empty(tmp_path):
+    from echo.ide.files import list_directory
+
+    assert list_directory(tmp_path / "nope") == []
+
+
+def test_new_file_path_validates_and_defaults_extension(tmp_path):
+    import pytest
+
+    from echo.ide.files import new_file_path
+
+    assert new_file_path(tmp_path, " app ") == tmp_path / "app.echo"
+    assert new_file_path(tmp_path, "notes.txt") == tmp_path / "notes.txt"
+    for bad in ("", "  ", "..", "a/b", "a\\b"):
+        with pytest.raises(ValueError):
+            new_file_path(tmp_path, bad)
+    (tmp_path / "taken.echo").write_text("")
+    with pytest.raises(ValueError, match="already exists"):
+        new_file_path(tmp_path, "taken")
+
+
+def test_is_inside_follows_real_paths(tmp_path):
+    from echo.ide.files import is_inside
+
+    (tmp_path / "sub").mkdir()
+    assert is_inside(tmp_path / "sub" / "x.echo", tmp_path)
+    assert not is_inside(tmp_path.parent / "other.echo", tmp_path)
