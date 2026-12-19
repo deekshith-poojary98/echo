@@ -2,7 +2,13 @@
   "use strict";
 
   var STORAGE_KEY = "echo-docs-theme";
-  var BASE = document.documentElement.getAttribute("data-base") || "/";
+  // Rebuild the base as an encoded same-origin path so a tampered data-base
+  // attribute cannot inject a javascript: or protocol-relative URL.
+  var BASE = (function () {
+    var raw = document.documentElement.getAttribute("data-base") || "/";
+    var segments = raw.split("/").filter(Boolean).map(encodeURIComponent);
+    return segments.length ? "/" + segments.join("/") + "/" : "/";
+  })();
 
   function systemTheme() {
     return window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches
