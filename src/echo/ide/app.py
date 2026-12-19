@@ -12,6 +12,7 @@ import tempfile
 import threading
 import time
 import tkinter as tk
+import webbrowser
 from pathlib import Path
 from tkinter import filedialog, font as tkfont, messagebox, simpledialog, ttk
 
@@ -25,6 +26,8 @@ STARTER = 'say("Hello, Echo!");\n'
 GUTTER_WIDTH = 58
 MAX_HIGHLIGHT_CHARS = 200_000
 INDENT = "    "  # matches `elang fmt`
+DOCS_URL = "https://deekshith-poojary98.github.io/echo/getting-started/ide.html"
+OUTPUT_MIN_HEIGHT = 110
 RUN_LABEL = "▶  Run"
 STOP_LABEL = "■  Stop"
 IS_MAC = sys.platform == "darwin"
@@ -184,8 +187,11 @@ class FlatButton(tk.Canvas):
         self.bind("<Enter>", lambda _e: self._paint(self._hover_bg))
         self.bind("<Leave>", lambda _e: self._paint(self._idle_bg))
         self.bind("<ButtonRelease-1>", self._on_click)
-        if tooltip:
-            Tooltip(self, tooltip)
+        self._tooltip = Tooltip(self, tooltip) if tooltip else None
+
+    def set_tooltip(self, text: str) -> None:
+        if self._tooltip is not None:
+            self._tooltip.text = text
 
     def restyle(self, text: str, idle_bg: str, hover_bg: str) -> None:
         self._idle_bg, self._hover_bg = idle_bg, hover_bg
@@ -212,7 +218,7 @@ class Tooltip:
 
     def __init__(self, widget: tk.Widget, text: str) -> None:
         self._widget = widget
-        self._text = text
+        self.text = text
         self._window: tk.Toplevel | None = None
         self._job: str | None = None
         widget.bind("<Enter>", self._schedule, add="+")
@@ -239,7 +245,7 @@ class Tooltip:
         self._window.wm_geometry(f"+{x}+{y}")
         tk.Label(
             self._window,
-            text=self._text,
+            text=self.text,
             bg=Palette.surface_hi,
             fg=Palette.text,
             padx=8,
@@ -691,6 +697,8 @@ class EchoIdeApp:
         self.path: Path | None = None
         self.folder: Path | None = None
         self._sidebar_visible = True
+        self._output_collapsed = False
+        self._output_height = 210
         self._dirty = False
         self._running = False
         self._baseline = ""
@@ -786,6 +794,9 @@ class EchoIdeApp:
         view_menu.add_command(
             label="Toggle Explorer", command=self._toggle_sidebar, accelerator=self._accel("B")
         )
+        view_menu.add_command(
+            label="Toggle Output", command=self._toggle_output, accelerator=self._accel("J")
+        )
         view_menu.add_separator()
         view_menu.add_command(label="Zoom In", command=lambda: self._zoom(1), accelerator=self._accel("+"))
         view_menu.add_command(label="Zoom Out", command=lambda: self._zoom(-1), accelerator=self._accel("-"))
@@ -798,6 +809,13 @@ class EchoIdeApp:
         run_menu.add_separator()
         run_menu.add_command(label="Clear Output", command=self._clear_output, accelerator=self._accel("K"))
         menubar.add_cascade(label="Run", menu=run_menu)
+
+        help_menu = tk.Menu(menubar, tearoff=0)
+        help_menu.add_command(label="Keyboard Shortcuts", command=self._show_shortcuts, accelerator="F1")
+        help_menu.add_command(label="Documentation", command=self._open_docs)
+        help_menu.add_separator()
+        help_menu.add_command(label="About Echo IDE", command=self._show_about)
+        menubar.add_cascade(label="Help", menu=help_menu)
 
         self.root.config(menu=menubar)
 
@@ -898,7 +916,7 @@ class EchoIdeApp:
         self.explorer = Explorer(self.main_pane, self)
         self.main_pane.add(self.explorer, minsize=160, width=250, stretch="never")
 
-        panes = tk.PanedWindow(
+        self.vpanes = panes = tk.PanedWindow(
             self.main_pane,
             orient=tk.VERTICAL,
             bg=Palette.border,
@@ -910,7 +928,8 @@ class EchoIdeApp:
         )
         self.main_pane.add(panes, minsize=420, stretch="always")
         panes.add(self._build_editor_pane(panes), minsize=180, stretch="always")
-        panes.add(self._build_output_pane(panes), minsize=110, stretch="never", height=210)
+        self.output_frame = self._build_output_pane(panes)
+        panes.add(self.output_frame, minsize=OUTPUT_MIN_HEIGHT, stretch="never", height=210)
 
     def _build_editor_pane(self, master: tk.Misc) -> tk.Frame:
         frame = tk.Frame(master, bg=Palette.bg)
@@ -982,9 +1001,14 @@ class EchoIdeApp:
 
         header = tk.Frame(frame, bg=Palette.surface)
         header.pack(side=tk.TOP, fill=tk.X, padx=14, pady=(8, 6))
-        tk.Label(
+        self.output_header = header
+        title = tk.Label(
             header, text="OUTPUT", bg=Palette.surface, fg=Palette.muted, font=self._ui_bold
-        ).pack(side=tk.LEFT)
+        )
+        title.pack(side=tk.LEFT)
+        for widget in (header, title):
+            widget.bind("<Double-Button-1>", lambda _e: self._toggle_output())
+        title.bind("<Button-1>", lambda _e: self._toggle_output())
         self.status_pill = tk.Label(
             header,
             text="● Ready",
@@ -1004,6 +1028,16 @@ class EchoIdeApp:
             pady=3,
             tooltip=f"Clear output ({MOD_LABEL}K)",
         ).pack(side=tk.RIGHT)
+        self.output_toggle = FlatButton(
+            header,
+            "▾",
+            self._toggle_output,
+            font=self._ui,
+            padx=9,
+            pady=3,
+            tooltip=f"Collapse output ({MOD_LABEL}J)",
+        )
+        self.output_toggle.pack(side=tk.RIGHT, padx=(0, 6))
 
         body = tk.Frame(frame, bg=Palette.surface)
         body.pack(fill=tk.BOTH, expand=True)
@@ -1093,6 +1127,7 @@ class EchoIdeApp:
             "O": self._open_folder,
             "b": self._toggle_sidebar,
             "k": self._clear_output,
+            "j": self._toggle_output,
             "l": self._goto_line,
             "period": self._stop,
             "slash": self._toggle_comment,
@@ -1111,6 +1146,7 @@ class EchoIdeApp:
                 for widget in (self.editor, self.output, self.input_entry):
                     widget.bind(sequence, handler)
         self.root.bind_all("<F5>", lambda _e: self._shortcut(self._run))
+        self.root.bind_all("<F1>", lambda _e: self._shortcut(self._show_shortcuts))
         self.root.bind_all("<Shift-F5>", lambda _e: self._shortcut(self._stop))
 
     def _shortcut(self, command) -> str:
@@ -1481,7 +1517,8 @@ class EchoIdeApp:
 
     def _show_output_placeholder(self) -> None:
         self._write_output(
-            f"Run your program ({MOD_LABEL}R or F5) to see output here.\n", "meta"
+            f"Press ▶ Run ({MOD_LABEL}R or F5) to run your program. Help → Keyboard Shortcuts (F1) lists everything.\n",
+            "meta",
         )
 
     def _write_output(self, text: str, tag: str | None = None) -> None:
@@ -1562,6 +1599,7 @@ class EchoIdeApp:
         self._clear_output()
         self._clear_error_marker()
         self.run_button.restyle(STOP_LABEL, Palette.danger, Palette.danger_hi)
+        self._set_output_collapsed(False)  # a run's output (and input line) must be visible
         self.input_row.pack(side=tk.BOTTOM, fill=tk.X, before=self.output_body)
         self.input_entry.delete(0, tk.END)
         self._tick_timer()
@@ -1675,6 +1713,8 @@ class EchoIdeApp:
         if had_input_focus:
             self.editor.focus_set()
 
+        if code != 0 and not self._stopped:
+            self._set_output_collapsed(False)  # show the error that ended the run
         if self._stopped:
             self._write_output("\n■ Stopped\n", "meta")
             self._set_status(f"Stopped after {elapsed:.1f}s", Palette.muted)
@@ -1686,6 +1726,155 @@ class EchoIdeApp:
         else:
             self._set_status(f"Exited with code {code}", Palette.danger)
         self._mark_error_locations()
+
+    # ----------------------------------------------------------- output panel
+
+    def _toggle_output(self) -> None:
+        self._set_output_collapsed(not self._output_collapsed)
+
+    def _set_output_collapsed(self, collapsed: bool) -> None:
+        """Fold the output panel down to its header bar, or restore it."""
+        if collapsed == self._output_collapsed:
+            return
+        panes = self.vpanes
+        self.root.update_idletasks()
+        if collapsed:
+            self._output_height = max(
+                panes.winfo_height() - panes.sash_coord(0)[1], OUTPUT_MIN_HEIGHT
+            )
+            self.output_body.pack_forget()
+            self.input_row.pack_forget()
+            self.output_toggle.restyle("▴", Palette.surface_hi, Palette.border)
+            self.output_toggle_tip("Expand output")
+            self.root.update_idletasks()
+            bar = self.output_header.winfo_reqheight() + 14
+            panes.paneconfigure(self.output_frame, minsize=bar)
+            self._place_output_sash(bar)
+        else:
+            panes.paneconfigure(self.output_frame, minsize=OUTPUT_MIN_HEIGHT)
+            self.output_body.pack(fill=tk.BOTH, expand=True)
+            if self._running:
+                self.input_row.pack(side=tk.BOTTOM, fill=tk.X, before=self.output_body)
+            self.output_toggle.restyle("▾", Palette.surface_hi, Palette.border)
+            self.output_toggle_tip(f"Collapse output ({MOD_LABEL}J)")
+            self._place_output_sash(self._output_height)
+        self._output_collapsed = collapsed
+
+    def _place_output_sash(self, output_height: int) -> None:
+        # The paned window re-lays itself out after the body is packed or
+        # forgotten and would undo an immediate placement, so wait for it.
+        def place() -> None:
+            self.root.update_idletasks()
+            self.vpanes.sash_place(0, 0, max(self.vpanes.winfo_height() - output_height, 0))
+
+        self.root.after(30, place)
+
+    def output_toggle_tip(self, text: str) -> None:
+        self.output_toggle.set_tooltip(text)
+
+    # ------------------------------------------------------------------- help
+
+    # "{M}" stands for Cmd (macOS) or Ctrl (elsewhere).
+    SHORTCUT_GROUPS = (
+        (
+            "Run",
+            (
+                ("Run program", "{M}R  /  F5"),
+                ("Stop program", "{M}.  /  Shift+F5"),
+                ("Clear output", "{M}K"),
+            ),
+        ),
+        (
+            "File",
+            (
+                ("New", "{M}N"),
+                ("Open file", "{M}O"),
+                ("Open folder", "{M}Shift+O"),
+                ("Save", "{M}S"),
+                ("Quit", "{M}Q"),
+            ),
+        ),
+        (
+            "Edit",
+            (
+                ("Toggle comment", "{M}/"),
+                ("Indent / outdent", "Tab  /  Shift+Tab"),
+                ("Go to line", "{M}L"),
+                ("Undo / redo", "{M}Z  /  {M}Shift+Z"),
+            ),
+        ),
+        (
+            "View",
+            (
+                ("Toggle explorer", "{M}B"),
+                ("Toggle output", "{M}J"),
+                ("Zoom in / out / reset", "{M}=  /  {M}-  /  {M}0"),
+                ("Keyboard shortcuts", "F1"),
+            ),
+        ),
+    )
+
+    def _show_shortcuts(self) -> None:
+        existing = getattr(self, "_shortcuts_window", None)
+        if existing is not None and existing.winfo_exists():
+            existing.lift()
+            existing.focus_set()
+            return
+        win = tk.Toplevel(self.root)
+        self._shortcuts_window = win
+        win.title("Keyboard Shortcuts")
+        win.configure(bg=Palette.surface)
+        win.transient(self.root)
+        win.resizable(False, False)
+        body = tk.Frame(win, bg=Palette.surface)
+        body.pack(padx=26, pady=20)
+        tk.Label(
+            body,
+            text="Keyboard shortcuts",
+            bg=Palette.surface,
+            fg=Palette.text,
+            font=(self._ui[0], self._ui[1] + 3, "bold"),
+        ).grid(row=0, column=0, columnspan=2, sticky="w", pady=(0, 10))
+        row = 1
+        for group, items in self.SHORTCUT_GROUPS:
+            tk.Label(
+                body, text=group.upper(), bg=Palette.surface, fg=Palette.muted, font=self._ui_small
+            ).grid(row=row, column=0, columnspan=2, sticky="w", pady=(10, 4))
+            row += 1
+            for label, keys in items:
+                tk.Label(
+                    body, text=label, bg=Palette.surface, fg=Palette.text, font=self._ui, anchor="w"
+                ).grid(row=row, column=0, sticky="w", padx=(0, 32), pady=2)
+                tk.Label(
+                    body,
+                    text=keys.replace("{M}", MOD_LABEL),
+                    bg=Palette.surface_hi,
+                    fg=Palette.accent_hi,
+                    font=self._ui,
+                    padx=8,
+                    pady=1,
+                ).grid(row=row, column=1, sticky="e", pady=2)
+                row += 1
+        footer = tk.Frame(body, bg=Palette.surface)
+        footer.grid(row=row, column=0, columnspan=2, sticky="ew", pady=(16, 0))
+        FlatButton(footer, "Open documentation", self._open_docs, font=self._ui, primary=True).pack(
+            side=tk.LEFT
+        )
+        FlatButton(footer, "Close", win.destroy, font=self._ui).pack(side=tk.RIGHT)
+        win.bind("<Escape>", lambda _e: win.destroy())
+        win.bind("<F1>", lambda _e: win.destroy())
+        win.focus_set()
+
+    def _open_docs(self) -> None:
+        if not webbrowser.open(DOCS_URL):
+            messagebox.showinfo("Documentation", f"Open this page in your browser:\n{DOCS_URL}", parent=self.root)
+
+    def _show_about(self) -> None:
+        messagebox.showinfo(
+            "About Echo IDE",
+            f"Echo IDE {__version__}\n\nA small editor and runner for the Echo language.\n{DOCS_URL}",
+            parent=self.root,
+        )
 
     # ------------------------------------------------------------ diagnostics
 

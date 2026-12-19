@@ -49,12 +49,14 @@ The first argument must be the word `ide`. Running `elang ide.echo` executes a f
   - Output streams in while the program runs, so prompts and progress appear immediately.
   - While a program runs, an input line sits under the output for `ask(...)` and `readLine()`. Type a line and press **Enter** to send it (it is echoed into the output in blue); press **Ctrl+D** to signal end of input.
   - When a run fails, the offending line is highlighted in the editor with a red dot in the gutter, and the `file:line:column` location in the diagnostic is a link—click it to jump to that spot. Editing the buffer clears the highlight.
-  - Drag the divider between the editor and **OUTPUT** to resize either pane.
+  - Drag the divider between the editor and **OUTPUT** to resize either pane. The **▾** button next to **Clear** (or `Cmd+J`, or a click on the **OUTPUT** title) folds the panel down to its header bar, leaving the status badge visible; **▴** brings it back at the same size. Starting a run, or a run that fails, reopens it automatically.
 - **Status bar:** displays the file path on the left, cursor position (`Ln …, Col …`), and the installed Echo version on the right.
 
 Each run happens in a separate Python process, so **Stop** can end a program that loops forever or waits on input, and a crashing program cannot take the IDE down with it. Saved files run with their own folder as the working directory, so relative paths such as `readFile("data.txt")` resolve next to the `.echo` file.
 
 ## Keyboard shortcuts
+
+The same list is available inside the IDE: **Help → Keyboard Shortcuts** (`F1`). **Help → Documentation** opens this page in your browser.
 
 | Action | macOS | Windows / Linux | Menu |
 | --- | --- | --- | --- |
@@ -65,6 +67,8 @@ Each run happens in a separate Python process, so **Stop** can end a program tha
 | Open file | `Cmd+O` | `Ctrl+O` | **File → Open File…** |
 | Open folder | `Cmd+Shift+O` | `Ctrl+Shift+O` | **File → Open Folder…** |
 | Toggle Explorer | `Cmd+B` | `Ctrl+B` | **View → Toggle Explorer** |
+| Toggle output panel | `Cmd+J` | `Ctrl+J` | **View → Toggle Output** |
+| Show this list in the IDE | `F1` | `F1` | **Help → Keyboard Shortcuts** |
 | Save file | `Cmd+S` | `Ctrl+S` | **File → Save** |
 | Save As… | — | — | **File → Save As…** |
 | Toggle `//` comment | `Cmd+/` | `Ctrl+/` | **Edit → Toggle Comment** |
