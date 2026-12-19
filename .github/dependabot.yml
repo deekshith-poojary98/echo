@@ -1,0 +1,50 @@
+version: 2
+
+updates:
+  # echolang and dev tools (pyproject.toml)
+  - package-ecosystem: pip
+    directory: "/"
+    schedule:
+      interval: weekly
+    groups:
+      python-deps:
+        patterns: ["*"]
+    ignore:
+      # echo-vm is pinned to the exact echolang version and is bumped by hand at release time.
+      - dependency-name: "echo-vm"
+
+  # echo-vm native extension (Cargo workspace)
+  - package-ecosystem: cargo
+    directory: "/"
+    schedule:
+      interval: weekly
+    groups:
+      rust-deps:
+        patterns: ["*"]
+
+  # Documentation site (VitePress)
+  - package-ecosystem: npm
+    directory: "/docs"
+    schedule:
+      interval: weekly
+    groups:
+      docs-deps:
+        patterns: ["*"]
+
+  # VS Code / Cursor extension
+  - package-ecosystem: npm
+    directory: "/echo-syntax-highlighter"
+    schedule:
+      interval: weekly
+    groups:
+      extension-deps:
+        patterns: ["*"]
+
+  # Versions of the actions used in .github/workflows
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
