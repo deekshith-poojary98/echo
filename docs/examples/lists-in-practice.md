@@ -29,4 +29,4 @@ say(items.countOf(3));
 ## See Also
 
 - [Lists](/core-concepts/lists)
-- [Built-in Methods](/standard-library/built-in-methods)
+- [Library index](/library/index)

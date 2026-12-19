@@ -49,7 +49,7 @@ say(name);
 
 Missing braces (Python-style bare body):
 
-```echo
+```echo error=E0001
 if true
     say("yes");
 ```

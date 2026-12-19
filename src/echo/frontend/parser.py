@@ -75,6 +75,7 @@ class Parser:
         self.tokens = tokens
         self.pos = 0
         self._allow_class_construction = True
+        self._newline_postfix_line: int | None = None
 
     def parse(self) -> Program:
         statements: list[Statement] = []
@@ -890,7 +891,11 @@ class Parser:
                 else:
                     expr = MemberExpression(expr.location, expr, name_token.lexeme)
                 continue
-            if self._match(TokenType.LEFT_BRACKET):
+            if self._check(TokenType.LEFT_BRACKET):
+                prev = self._previous_non_comment()
+                bracket = self._advance()
+                if prev is not None and bracket.line > prev.line:
+                    self._newline_postfix_line = bracket.line
                 start: Expression | None = None
                 end: Expression | None = None
                 is_slice = False
@@ -910,7 +915,11 @@ class Parser:
                     assert start is not None
                     expr = IndexExpression(expr.location, expr, start)
                 continue
-            if self._match(TokenType.LEFT_PAREN):
+            if self._check(TokenType.LEFT_PAREN):
+                prev = self._previous_non_comment()
+                paren = self._advance()
+                if prev is not None and paren.line > prev.line:
+                    self._newline_postfix_line = paren.line
                 args = self._parse_arg_list("function call")
                 expr = CallExpression(expr.location, expr, args)
                 continue
@@ -1568,6 +1577,11 @@ class Parser:
         if self._asi_inserts_semicolon():
             return None
         help_text = "You may be missing a semicolon ';' at the end of the previous statement."
+        if self._newline_postfix_line == token.line:
+            help_text = (
+                "A line starting with '[' or '(' continues the previous expression as indexing or a call. "
+                "Add ';' at the end of the previous line to start a new statement."
+            )
         previous = self._previous_non_comment()
         held_test = (
             token.lexeme == "test"
@@ -1616,6 +1630,11 @@ class Parser:
                     )
                 raise ParseError(f"Expected {lexeme}, got end of input", token.location)
             help_text = None
+            if type_ in (TokenType.RIGHT_BRACKET, TokenType.RIGHT_PAREN) and self._newline_postfix_line == token.line:
+                help_text = (
+                    "A line starting with '[' or '(' continues the previous expression as indexing or a call. "
+                    "Add ';' at the end of the previous line to start a new statement."
+                )
             if type_ == TokenType.LEFT_BRACE:
                 if token.type == TokenType.EQUAL:
                     help_text = "Use '==' to compare. A single '=' is assignment."

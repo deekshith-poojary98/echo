@@ -15,7 +15,7 @@
 
   var LITERALS = { true: 1, false: 1, null: 1 };
 
-  // Keep roughly aligned with src/echo/runtime/builtins.py / sync_builtins.py
+  // Keep aligned with src/echo/runtime/builtins.py via tools/sync_builtins.py
   var BUILTINS = {
     abs: 1, args: 1, asBool: 1, asFloat: 1, asFloatOr: 1, asInt: 1, asIntOr: 1,
     asString: 1, ask: 1, assert: 1, base64Decode: 1, base64Encode: 1, ceil: 1,
@@ -26,18 +26,19 @@
     floor: 1, forEach: 1, format: 1, formatTime: 1, has: 1, hours: 1,
     httpGet: 1, httpGetOr: 1, httpOk: 1, httpPost: 1, httpPostOr: 1,
     httpRedirect: 1, indexOf: 1, insertAt: 1, isDir: 1, join: 1, keys: 1,
-    lastIndexOf: 1, length: 1, listFiles: 1, lowerCase: 1, map: 1, mapValues: 1,
-    max: 1, merge: 1, min: 1, minutes: 1, mkdir: 1, mkdirAll: 1, now: 1,
-    order: 1, padEnd: 1, padStart: 1, pairs: 1, parseJson: 1, parseJsonOr: 1,
-    parseTime: 1, partition: 1, pathJoin: 1, pull: 1, push: 1, random: 1,
-    randomInt: 1, rangeList: 1, rangeListInclusive: 1, readFile: 1, readFileOr: 1,
-    readLine: 1, reduce: 1, regexFind: 1, regexMatch: 1, regexReplace: 1,
-    regexSplit: 1, removeFile: 1, removeTree: 1, removeValue: 1, repeat: 1,
-    replace: 1, replaceFirst: 1, reverse: 1, run: 1, say: 1, slice: 1, some: 1,
-    split: 1, startsWith: 1, take: 1, take_last: 1, trace: 1, trim: 1,
-    unique: 1, upperCase: 1, urlDecode: 1, urlEncode: 1, urlJoin: 1, urlQuery: 1,
-    values: 1, wait: 1, wipe: 1, writeFile: 1, writeJson: 1, yamlParse: 1,
-    yamlParseOr: 1, yamlWrite: 1, zip: 1
+    lastIndexOf: 1, length: 1, listFiles: 1, lowerCase: 1, map: 1,
+    mapValues: 1, max: 1, merge: 1, min: 1, minutes: 1, mkdir: 1, mkdirAll: 1,
+    now: 1, order: 1, padEnd: 1, padStart: 1, pairs: 1, parseJson: 1,
+    parseJsonOr: 1, parseTime: 1, partition: 1, pathJoin: 1, pull: 1, push: 1,
+    random: 1, randomInt: 1, rangeList: 1, rangeListInclusive: 1, readFile: 1,
+    readFileOr: 1, readLine: 1, reduce: 1, regexFind: 1, regexMatch: 1,
+    regexReplace: 1, regexSplit: 1, removeFile: 1, removeTree: 1,
+    removeValue: 1, repeat: 1, replace: 1, replaceFirst: 1, reverse: 1, run: 1,
+    say: 1, slice: 1, some: 1, split: 1, startsWith: 1, take: 1, take_last: 1,
+    trace: 1, trim: 1, type: 1, unique: 1, upperCase: 1, urlDecode: 1,
+    urlEncode: 1, urlJoin: 1, urlQuery: 1, values: 1, wait: 1, wipe: 1,
+    writeFile: 1, writeJson: 1, yamlParse: 1, yamlParseOr: 1, yamlWrite: 1,
+    zip: 1
   };
 
   var SHELL_KW = {

@@ -142,7 +142,7 @@ ${RUNNER}
 async function ensurePyodide() {
   if (!pyodidePromise) {
     pyodidePromise = (async () => {
-      postMessage({ type: 'status', message: 'Downloading Python runtime…' })
+      postMessage({ type: 'status', message: 'Downloading Python runtime (~10 MB, first load only)…' })
       const { loadPyodide } = await import(`${PYODIDE_INDEX}pyodide.mjs`)
       const pyodide = await loadPyodide({ indexURL: PYODIDE_INDEX })
       postMessage({ type: 'status', message: 'Loading packages…' })

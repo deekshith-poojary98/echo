@@ -1,6 +1,8 @@
 # Echo docs
 
-Markdown under this tree is the **authoritative** source. The published site is plain HTML (no VitePress).
+Markdown under this tree is the **authoritative** source for Echo's surface. When implementation and this manual disagree, change the manual only after an explicit language decision — see `language-semantics.md`.
+
+The published site is plain static HTML (no VitePress), built by `tools/build_classic_docs.py`. Internal planning notes (`project/priority.md`, `project/profile-notes-x6.md`, `project/think-aloud-lessons-1-4.md`), historical archives (`archive/`), and this `README.md` stay in the repository for contributors and are excluded from the published site.
 
 ## Layout
 
@@ -36,3 +38,14 @@ After adding a builtin or std export:
 ```bash
 python tools/sync_builtins.py
 ```
+
+## Testing code examples and links
+
+`pytest tests/test_docs_examples.py` verifies every published `echo` code block and checks every internal link and `#anchor` in the generated HTML:
+
+- Plain ```` ```echo ```` blocks are executed and must exit `0` (paired `Output` ```` ```text ```` blocks are compared against stdout).
+- ```` ```echo error=E1004 ```` marks a deliberate error example, verifies the exact `EchoError.code`, and renders a badge without a **Run** button.
+- ```` ```echo check ```` runs lexer, parser, and static semantic analysis without executing host I/O or interactive `ask()`/`readLine()` calls.
+- ```` ```echo file=math.echo ```` writes a named module file inside the current `##` section's temporary directory so multi-file examples run together.
+- ```` ```echo skip ```` skips execution for syntax templates or non-terminating loops (`while true`).
+

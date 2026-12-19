@@ -28,13 +28,13 @@ Echo 42 1.5 true null
 
 ### Declaration
 
-```echo
+```echo skip
 name: Type = expression;
 ```
 
 ### Reassignment
 
-```echo
+```echo skip
 name = expression;
 ```
 
@@ -81,12 +81,20 @@ say(rest);
 {"extra": true}
 ```
 
-Untyped forms also work when the right-hand side is already checked:
+Untyped forms assign to names that are already declared:
 
 ```echo
 pair: list = [1, 2];
+a: int = 0;
+b: int = 0;
 [a, b] = pair;
 say(a, b);
+```
+
+#### Output
+
+```text
+1 2
 ```
 
 ### Built-in types
@@ -171,15 +179,18 @@ say(count);
 
 ## Common Mistakes
 
-### Assigning before declaration
+### Computed binding without a declared type — E1011
 
-```echo
-count = 1;
+Echo infers local types from literals (`count = 1;`), not from general expressions or `null`:
+
+```echo error=E1011
+base: int = 1;
+total = base + 1;
 ```
 
 ### Treating `null` as a type
 
-```echo
+```echo error=E0001
 x: null = null;
 ```
 
@@ -187,7 +198,7 @@ Use `dynamic` or a union such as `str | void` instead.
 
 ### Using `void` alone as a variable type
 
-```echo
+```echo error=E0001
 x: void = null;
 ```
 
@@ -195,7 +206,7 @@ That is a syntax error. Prefer `x: str | void = null;` or `x: dynamic = null;`.
 
 ### Redeclaring a name in one program — E1001
 
-```echo
+```echo error=E1001
 name: str = "Echo";
 { id: int, name: str } = { id: 1, name: "Ada" };
 ```

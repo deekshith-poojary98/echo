@@ -25,7 +25,7 @@ This page is part of the [Library index](/library/index).
 
 **Example:**
 
-```echo
+```echo check
 import fileExists from "std/fs";
 assert(fileExists("notes.txt"), "missing notes");
 ```
@@ -100,6 +100,6 @@ expectNeq("a", "b", "distinct");
 
 **Example:**
 
-```echo
+```echo error=E2825
 fail("unsupported shape");
 ```

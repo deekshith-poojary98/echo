@@ -175,11 +175,8 @@ cython_debug/
 # PyPI configuration file
 .pypirc
 
-# Node / docs workspace
-docs/node_modules/
+# Node / docs build output
 echo-syntax-highlighter/node_modules/
-docs/.vitepress/cache/
-docs/.vitepress/dist/
 docs/public/echo-runtime/
 docs/_site/
 

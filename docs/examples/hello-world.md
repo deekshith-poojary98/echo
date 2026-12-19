@@ -24,4 +24,4 @@ Hello, Echo!
 ## See Also
 
 - [Quick Start](/getting-started/quick-start)
-- [Built-in Methods](/standard-library/built-in-methods)
+- [Library index](/library/index)

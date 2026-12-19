@@ -10,16 +10,16 @@ Split a program across `.echo` files with `export` and `import`. Each file is it
 
 Two files in the same directory:
 
-```echo
-# math.echo
+```echo file=math.echo
+// math.echo
 
 export fn add(a: int, b: int) -> int {
     return a + b;
 }
 ```
 
-```echo
-# app.echo
+```echo file=app.echo
+// app.echo
 
 import add from "math";
 

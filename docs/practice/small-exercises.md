@@ -113,7 +113,3 @@ say(nums);
 ```
 
 </details>
-
-## Next
-
-→ [Mini projects](/practice/mini-projects)

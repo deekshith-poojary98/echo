@@ -36,7 +36,7 @@ Hello, Echo!
 Ada scored 42
 ```
 
-A trailing `;` is optional when a newline ends the statement.
+A trailing `;` is optional when a newline ends the statement, unless the next line starts with `[` or `(`.
 
 ## Features
 

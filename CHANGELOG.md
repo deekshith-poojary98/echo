@@ -42,6 +42,15 @@ Language server:
 - A malformed message, bad position or non-string text no longer ends `elang lsp`. Bad JSON gets `-32700`, bad parameters `-32602`, handler failures `-32603`; notifications are logged to stderr (#138).
 - Positions are converted between UTF-16 code units (LSP) and code points (Echo), so hover, go-to-definition and diagnostics stay correct after emoji (#139).
 
+Documentation and site:
+
+- Documented the `[` and `(` newline-continuation rule across README, language contract, guides, and troubleshooting, and added `;` hints to parser/analyzer diagnostics when a new line starts with `[` or `(` (#150).
+- Fixed untyped destructuring example in `variables-and-types.md` (#151), aligned Lesson 1 with the browser playground (#158), and added an Echo IDE guide (`getting-started/ide.md`) (#155).
+- Removed unused VitePress configuration and npm lockfiles, keeping `docs/classic/` as the single static HTML pipeline synced by `tools/sync_builtins.py` (#153).
+- Reorganized sidebar navigation (`Start`, `Learn`, `Guides`, `Language`, `Library`, `Diagnostics`, `Project`), excluded internal notes and archive stubs from the published site, and added co-documented `#` anchors on library pages (#152, #161).
+- Redesigned the classic docs experience with a new-user landing page, `404.html`, self-hosted variable fonts, client-side search (`/` or `Cmd`/`Ctrl+K`), mobile drawer navigation, collapsible sidebar sections, copy & **Run** buttons on code blocks, sticky right-hand table of contents, Previous/Next links, and a side-by-side playground with line numbers and `?code=` deep links (#159, #160, #161).
+- Added CI verification (`tests/test_docs_examples.py`) for all published `echo` code blocks, expected error codes, and internal site links/anchors (#154).
+
 ## 3.1.1 - 2026-12-19
 
 Fixes from the 3.1.0 QA audit (#96–#118). The native VM now runs the same programs as the Python runtime with the same output and diagnostics, or refuses them with **E3901** so `--runtime auto` falls back.

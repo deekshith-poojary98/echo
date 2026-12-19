@@ -51,7 +51,7 @@ Runtime checks on declare, assign, argument bind, and return. See [Language sema
 
 Compact catalog. Semantics and edge cases are in the contract.
 
-```echo
+```echo skip
 name: str = "Echo";
 const count: int = 0;
 name = "Echo 2";
@@ -98,7 +98,7 @@ String interpolation `${expr}` inside string literals — see [Language semantic
 
 ## Functions
 
-```echo
+```echo skip
 fn name(a: int) { ... }
 fn name(a: int) -> int { ... }
 fn square(x: int) => x * x;
@@ -124,7 +124,7 @@ Nominal `class` with `new { ... }` fields, instance methods (`this`), type metho
 
 ## Modules
 
-```echo
+```echo skip
 export add;
 import add from "lib/math";
 import stdOk from "std/meta";

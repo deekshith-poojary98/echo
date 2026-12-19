@@ -52,6 +52,6 @@ say(user.keys());
 
 ## See Also
 
-- [Built-in Methods](/standard-library/built-in-methods)
+- [Library index](/library/index)
 - [Type Aliases](/core-concepts/type-aliases)
 - [Hash Usage](/examples/hash-usage)

@@ -113,7 +113,7 @@ std ready: true
 - [Control Flow](/getting-started/control-flow)
 - [Lists](/core-concepts/lists)
 - [Hashes](/core-concepts/hashes)
-- [Built-in Methods](/standard-library/built-in-methods)
+- [Library index](/library/index)
 - [Builtin Inventory](/reference/builtin-inventory)
 - [Std Inventory](/reference/std-inventory)
 - [Module semantics](/module-semantics)

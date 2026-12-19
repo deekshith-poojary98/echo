@@ -84,7 +84,7 @@ Also documents: `readFileOr`, `writeFile`.
 
 **Example:**
 
-```echo
+```echo check
 import readFile from "std/fs";
 import readFileOr from "std/fs";
 import writeFile from "std/fs";
@@ -161,7 +161,7 @@ say(cwd());
 
 **Example:**
 
-```echo
+```echo check
 import fileExists from "std/fs";
 if !fileExists("notes.txt") {
     say("missing notes");
@@ -234,7 +234,7 @@ foreach name: str in listFiles(".") {
 
 **Example:**
 
-```echo
+```echo check
 import mkdir from "std/fs";
 mkdir("out");
 ```
@@ -258,7 +258,7 @@ mkdir("out");
 
 **Example:**
 
-```echo
+```echo check
 import mkdirAll from "std/fs";
 mkdirAll("out/nested/deep");
 ```
@@ -282,7 +282,7 @@ mkdirAll("out/nested/deep");
 
 **Example:**
 
-```echo
+```echo check
 import removeFile from "std/fs";
 removeFile("scratch.txt");
 ```
@@ -306,7 +306,7 @@ removeFile("scratch.txt");
 
 **Example:**
 
-```echo
+```echo check
 import removeTree from "std/fs";
 removeTree("out");
 ```
@@ -330,7 +330,7 @@ removeTree("out");
 
 **Example:**
 
-```echo
+```echo check
 import copyFile from "std/fs";
 copyFile("src.bin", "dest.bin");
 ```
@@ -378,7 +378,7 @@ say(pathJoin("a", "b", "c"));
 
 **Example:**
 
-```echo
+```echo check
 import run from "std/os";
 proc: hash = run("true", []);
 say(proc["code"]);

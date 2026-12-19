@@ -59,7 +59,7 @@ Names declared in one module are not automatically visible in another module.
 For example:
 
 ```echo
-# math.echo
+// math.echo
 
 fn add(a: int, b: int) -> int {
     return a + b;
@@ -118,7 +118,7 @@ Cross-file dependencies use `import`.
 
 The v0.3 form is:
 
-```echo
+```echo skip
 import add from "math";
 ```
 
@@ -130,16 +130,16 @@ Imported names are bound directly into the importer’s module scope.
 
 Example:
 
-```echo
-# math.echo
+```echo file=math.echo
+// math.echo
 
 export fn add(a: int, b: int) -> int {
     return a + b;
 }
 ```
 
-```echo
-# app.echo
+```echo file=app.echo
+// app.echo
 
 import add from "math";
 
@@ -150,7 +150,7 @@ After the import, `add` is available as a name in `app.echo`.
 
 There is no module namespace:
 
-```echo
+```echo skip
 math.add(...)
 ```
 
@@ -164,7 +164,7 @@ Imports are selective.
 
 An import names exactly what it wants to bind:
 
-```echo
+```echo skip
 import add from "math";
 ```
 
@@ -172,7 +172,7 @@ This does not import every export from `math.echo`.
 
 If `math.echo` contains:
 
-```echo
+```echo file=math.echo
 export fn add(a: int, b: int) -> int { return a + b; }
 export fn multiply(a: int, b: int) -> int { return a * b; }
 
@@ -181,7 +181,7 @@ fn secret() { }
 
 then:
 
-```echo
+```echo file=app.echo
 import add from "math";
 ```
 
@@ -197,7 +197,7 @@ The introduction of modules does **not** change the meaning of `use`.
 
 These forms retain their existing v0.2.1 meaning:
 
-```echo
+```echo skip
 use name;
 use mut name;
 ```
@@ -208,7 +208,7 @@ It is **not** a module-loading mechanism.
 
 In particular:
 
-```echo
+```echo error=E1005
 use math;
 ```
 
@@ -232,14 +232,14 @@ Imported names are never mutable bindings in the importing module.
 
 For example:
 
-```echo
-# config.echo
+```echo file=config.echo
+// config.echo
 
 export value: int = 10;
 ```
 
-```echo
-# app.echo
+```echo file=app.echo error=E3107
+// app.echo
 
 import value from "config";
 
@@ -275,7 +275,7 @@ v0.2.1 single-file program.
 
 v0.3 considered and rejected a “module-owned state” exception in which
 
-```echo
+```echo skip
 items.push(value);
 ```
 
@@ -302,14 +302,14 @@ For mutable collections, the imported value refers to the same collection.
 
 For example:
 
-```echo
-# data.echo
+```echo file=data.echo
+// data.echo
 
 export values: list = [1, 2, 3];
 ```
 
-```echo
-# app.echo
+```echo file=app.echo
+// app.echo
 
 import values from "data";
 ```
@@ -335,16 +335,16 @@ Exported functions may be imported like any other exported name.
 
 Example:
 
-```echo
-# math.echo
+```echo file=math.echo
+// math.echo
 
 export fn square(x: int) -> int {
     return x * x;
 }
 ```
 
-```echo
-# app.echo
+```echo file=app.echo
+// app.echo
 
 import square from "math";
 
@@ -357,16 +357,16 @@ A function defined in one module does not gain access to the caller’s module l
 
 For example:
 
-```echo
-# math.echo
+```echo skip
+// math.echo
 
 export fn read() -> int {
     return secret;
 }
 ```
 
-```echo
-# app.echo
+```echo skip
+// app.echo
 
 secret: int = 42;
 import read from "math";
@@ -386,8 +386,8 @@ Private module names are inaccessible outside their defining module.
 
 Example:
 
-```echo
-# math.echo
+```echo file=math.echo
+// math.echo
 
 secret: int = 42;
 
@@ -398,13 +398,13 @@ export fn answer() -> int {
 
 An importer can call:
 
-```echo
+```echo file=app.echo
 import answer from "math";
 ```
 
 but cannot access:
 
-```echo
+```echo file=bad.echo error=E3102
 import secret from "math";
 ```
 
@@ -422,7 +422,7 @@ Therefore the imported name must not conflict with an existing module-level bind
 
 For example:
 
-```echo
+```echo skip
 x: int = 10;
 
 import x from "math";
@@ -453,7 +453,7 @@ Given:
 
 these:
 
-```echo
+```echo skip
 import add from "math";
 import add from "./math";
 import id from "lib/util";
@@ -588,14 +588,14 @@ Circular dependencies are rejected.
 
 Example:
 
-```echo
-# a.echo
+```echo file=a.echo skip
+// a.echo
 
 import x from "b";
 ```
 
-```echo
-# b.echo
+```echo file=b.echo error=E3003
+// b.echo
 
 import y from "a";
 ```
@@ -730,7 +730,7 @@ The following are intentionally **not** part of v0.3:
 
 Not supported:
 
-```echo
+```echo error=E0001
 import add as plus from "math";
 ```
 
@@ -738,7 +738,7 @@ import add as plus from "math";
 
 Not supported:
 
-```echo
+```echo error=E1002
 math.add();
 ```
 
@@ -781,7 +781,7 @@ Cycles are rejected rather than partially initialized.
 
 No:
 
-```echo
+```echo error=E0001
 import * from "math";
 ```
 
@@ -799,7 +799,7 @@ A valid v0.2.1 program that contains no `import` must retain its existing semant
 
 In particular, v0.3 must not reinterpret:
 
-```echo
+```echo skip
 use name;
 use mut name;
 ```

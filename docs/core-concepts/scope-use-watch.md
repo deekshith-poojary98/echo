@@ -8,7 +8,7 @@ Lexical scoping. Functions can **read** outer variables from the scope where the
 
 ## Syntax
 
-```echo
+```echo skip
 use name;
 use mut count;
 watch count;
@@ -81,7 +81,7 @@ A local typed variable with the same name as a parent variable can trigger a war
 
 ### Mutating an outer variable without `use mut` — E2003
 
-```echo
+```echo error=E2003
 count: int = 0;
 
 fn bump() {
@@ -93,7 +93,7 @@ bump();
 
 ### Expecting plain `use` to allow assignment — E2003
 
-```echo
+```echo error=E2003
 count: int = 0;
 
 fn bump() {
