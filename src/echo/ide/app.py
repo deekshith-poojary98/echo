@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import queue
 import re
 import sys
@@ -32,6 +33,26 @@ _SYNTAX_RE = re.compile(
     r"|(?P<name>[A-Za-z_]\w*)"
 )
 _IMPORT_RE = re.compile(r"^\s*import\b", re.MULTILINE)
+
+
+class _IdeStdin(io.TextIOBase):
+    """stdin for the program thread: asks the UI for a line and waits for it."""
+
+    def __init__(self, events: queue.Queue) -> None:
+        super().__init__()
+        self._events = events
+        self._answers: queue.Queue[str] = queue.Queue()
+
+    def readable(self) -> bool:
+        return True
+
+    def readline(self, size: int = -1) -> str:
+        self._events.put(("input",))
+        return self._answers.get()
+
+    def answer(self, line: str) -> None:
+        """Called on the UI thread; an empty string means end of input."""
+        self._answers.put(line)
 
 
 class Palette:
@@ -180,7 +201,8 @@ class EchoIdeApp:
         self._running = False
         self._baseline = ""
         self._highlight_job: str | None = None
-        self._results: queue.Queue[tuple[RunResult, float]] = queue.Queue()
+        self._events: queue.Queue[tuple] = queue.Queue()
+        self._stdin: _IdeStdin | None = None
 
         self._style_scrollbars()
         self._build_menu()
@@ -365,6 +387,28 @@ class EchoIdeApp:
 
         body = tk.Frame(frame, bg=Palette.surface)
         body.pack(fill=tk.BOTH, expand=True)
+        self.output_body = body
+
+        # Shown only while the program waits on ask() / readLine().
+        self.input_row = tk.Frame(frame, bg=Palette.surface_hi)
+        tk.Label(
+            self.input_row, text="›", bg=Palette.surface_hi, fg=Palette.accent, font=self._mono_small
+        ).pack(side=tk.LEFT, padx=(14, 6), pady=6)
+        self.input_entry = tk.Entry(
+            self.input_row,
+            font=self._mono_small,
+            bg=Palette.surface_hi,
+            fg=Palette.text,
+            insertbackground=Palette.accent,
+            selectbackground=Palette.selection,
+            relief=tk.FLAT,
+            highlightthickness=0,
+            bd=0,
+        )
+        self.input_entry.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 14), pady=6)
+        self.input_entry.bind("<Return>", self._submit_input)
+        self.input_entry.bind("<Control-d>", self._submit_eof)
+
         self.output = tk.Text(
             body,
             wrap=tk.WORD,
@@ -388,6 +432,7 @@ class EchoIdeApp:
 
         self.output.tag_configure("stderr", foreground=Palette.danger)
         self.output.tag_configure("meta", foreground=Palette.faint)
+        self.output.tag_configure("typed", foreground=Palette.accent)
         return frame
 
     def _build_status_bar(self) -> None:
@@ -606,6 +651,9 @@ class EchoIdeApp:
         self._set_status("Running…", Palette.accent)
         path = self.path
         started = time.perf_counter()
+        events = self._events
+        stdin = _IdeStdin(events)
+        self._stdin = stdin
 
         def worker() -> None:
             try:
@@ -613,38 +661,70 @@ class EchoIdeApp:
                     source,
                     filename=str(path) if path else "<ide>",
                     path=path if path and path.is_file() else None,
+                    stdin=stdin,
+                    on_stdout=lambda text: events.put(("out", text, None)),
+                    on_stderr=lambda text: events.put(("out", text, "stderr")),
                 )
             except Exception as exc:  # noqa: BLE001 — always deliver a result
                 # An uncaught exception used to kill the worker without
                 # enqueueing, leaving Run stuck until the IDE was restarted.
                 result = RunResult(exit_code=1, stderr=f"{type(exc).__name__}: {exc}\n")
-            self._results.put((result, time.perf_counter() - started))
+            events.put(("done", result, time.perf_counter() - started))
 
         threading.Thread(target=worker, daemon=True).start()
         self._poll_run()
 
     def _poll_run(self) -> None:
-        # Tk calls must stay on the UI thread, so the worker hands results over a queue.
-        try:
-            result, elapsed = self._results.get_nowait()
-        except queue.Empty:
-            if self._running:
-                self.root.after(40, self._poll_run)
-            return
-        self._on_run_done(result, elapsed)
+        # Tk calls must stay on the UI thread, so the worker hands events over a queue.
+        while True:
+            try:
+                event = self._events.get_nowait()
+            except queue.Empty:
+                break
+            kind = event[0]
+            if kind == "out":
+                self._write_output(event[1], event[2])
+            elif kind == "input":
+                self._begin_input()
+            elif kind == "done":
+                self._on_run_done(event[1], event[2])
+                return
+        if self._running:
+            self.root.after(40, self._poll_run)
+
+    def _begin_input(self) -> None:
+        self._set_status("Waiting for input…", Palette.accent)
+        self.input_row.pack(side=tk.BOTTOM, fill=tk.X, before=self.output_body)
+        self.input_entry.delete(0, tk.END)
+        self.input_entry.focus_set()
+
+    def _submit_input(self, _event: tk.Event | None = None) -> str:
+        if self._stdin is None or not self.input_row.winfo_ismapped():
+            return "break"
+        line = self.input_entry.get()
+        self._end_input()
+        self._write_output(line + "\n", "typed")
+        self._stdin.answer(line + "\n")
+        return "break"
+
+    def _submit_eof(self, _event: tk.Event | None = None) -> str:
+        if self._stdin is None or not self.input_row.winfo_ismapped():
+            return "break"
+        self._end_input()
+        self._write_output("^D\n", "meta")
+        self._stdin.answer("")
+        return "break"
+
+    def _end_input(self) -> None:
+        self.input_row.pack_forget()
+        self._set_status("Running…", Palette.accent)
 
     def _on_run_done(self, result: RunResult, elapsed: float) -> None:
         self._running = False
-        self.output.configure(state=tk.NORMAL)
-        self.output.delete("1.0", tk.END)
-        self.output.configure(state=tk.DISABLED)
+        self._stdin = None
+        self.input_row.pack_forget()
 
-        if result.stdout:
-            self._write_output(result.stdout)
-        if result.stderr:
-            if result.stdout and not result.stdout.endswith("\n"):
-                self._write_output("\n")
-            self._write_output(result.stderr, "stderr")
+        # Output was streamed while the program ran; only note an empty run.
         if not result.output:
             self._write_output("(no output)\n", "meta")
 

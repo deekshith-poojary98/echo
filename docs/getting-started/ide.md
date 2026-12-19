@@ -34,6 +34,8 @@ The first argument must be the word `ide`. Running `elang ide.echo` executes a f
 - **OUTPUT pane:**
   - Shows a status indicator (**● Ready**, **● Running…**, **● Finished in …s**, or **● Exited with code …**) and a **Clear** button.
   - `say(...)` output appears in normal text; `eprint(...)` and Echo error diagnostics appear in red.
+  - Output streams in while the program runs, so prompts and progress appear immediately.
+  - When a program calls `ask(...)` or `readLine()`, an input line appears under the output (status **● Waiting for input…**). Type your answer and press **Enter**; press **Ctrl+D** instead to signal end of input. Your answer is echoed into the output pane.
   - Drag the divider between the editor and **OUTPUT** to resize either pane.
 - **Status bar:** displays the file path on the left, cursor position (`Ln …, Col …`), and the installed Echo version on the right.
 
@@ -55,7 +57,7 @@ If the buffer has unsaved changes, **New**, **Open**, and **Quit** ask for confi
 
 `elang ide` is intentionally a small, single-file scratchpad and runner:
 
-- **Interactive input (`ask` / `readLine`):** there is no interactive stdin prompt inside the **OUTPUT** pane. Run interactive programs in a terminal (`elang program.echo`) or in the [browser playground](/playground).
+- **Stopping a running program:** there is no Stop button yet. A program that loops forever keeps running until you quit the IDE.
 - **Multi-file editing and IDE tooling:** there is no project sidebar, autocomplete, go-to-definition, inline diagnostics (`elang lsp`), or step debugger.
 
 When you outgrow `elang ide`, install the VS Code / Cursor extension in `echo-syntax-highlighter/` from a repository clone—it starts `elang lsp` automatically for live diagnostics, builtin hover, go-to-definition, completion, and signature help.

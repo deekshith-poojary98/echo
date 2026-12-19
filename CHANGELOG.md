@@ -42,6 +42,10 @@ Language server:
 - A malformed message, bad position or non-string text no longer ends `elang lsp`. Bad JSON gets `-32700`, bad parameters `-32602`, handler failures `-32603`; notifications are logged to stderr (#138).
 - Positions are converted between UTF-16 code units (LSP) and code points (Echo), so hover, go-to-definition and diagnostics stay correct after emoji (#139).
 
+Echo IDE:
+
+- `ask()` / `readLine()` no longer hang the IDE on "Running…". Output now streams into the OUTPUT pane as it is produced, and an input line appears while a program waits for input (Enter submits, Ctrl+D ends input). Without a stdin source, input reports **E2824** (end of input) instead of blocking on the launching terminal.
+
 Documentation and site:
 
 - Documented the `[` and `(` newline-continuation rule across README, language contract, guides, and troubleshooting, and added `;` hints to parser/analyzer diagnostics when a new line starts with `[` or `(` (#150).

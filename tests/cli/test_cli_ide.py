@@ -37,3 +37,43 @@ f();
     assert "nested too deeply" in result.stderr
     assert "E2797" in result.stderr
     assert "RecursionError" not in result.output
+
+
+def test_run_source_ask_reads_from_supplied_stdin():
+    import io
+
+    result = run_source(
+        'name: str = ask("Name: ");\nsay("Hi ${name}");\n',
+        stdin=io.StringIO("Ada\n"),
+    )
+    assert result.exit_code == 0
+    assert result.stdout == "Name: Hi Ada\n"
+
+
+def test_run_source_ask_without_stdin_reports_end_of_input_instead_of_hanging():
+    result = run_source('x: str = ask("> ");\nsay(x);\n')
+    assert result.exit_code == 1
+    assert "E2824" in result.stderr
+
+
+def test_run_source_streams_output_as_it_is_produced():
+    chunks: list[str] = []
+    result = run_source('say("one");\nsay("two");\n', on_stdout=chunks.append)
+    assert result.exit_code == 0
+    assert "".join(chunks) == result.stdout == "one\ntwo\n"
+    assert len(chunks) >= 2
+
+
+def test_bank_account_example_runs_with_scripted_input():
+    import io
+    from pathlib import Path
+
+    path = Path(__file__).resolve().parents[2] / "examples" / "bank_account.echo"
+    result = run_source(
+        path.read_text(encoding="utf-8"),
+        path=path,
+        stdin=io.StringIO("deposit\n50\nbalance\nexit\n"),
+    )
+    assert result.exit_code == 0, result.stderr
+    assert "Deposited $50.0." in result.stdout
+    assert "Goodbye." in result.stdout
