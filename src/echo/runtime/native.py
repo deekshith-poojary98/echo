@@ -184,6 +184,8 @@ def _native_runtime_error(message: str, filename: str, source: str = "") -> Echo
     lowered = text.lower()
     if "not found in hash" in lowered:
         code = "E2711"
+    elif "by 0" in lowered:
+        code = "E2702"
     elif "index out of range" in lowered:
         code = "E2715"
     elif "modulo by zero" in lowered or "remainder by zero" in lowered:
