@@ -326,7 +326,6 @@ class Explorer(tk.Frame):
             highlightthickness=0,
             bd=0,
             takefocus=True,
-            yscrollincrement=self.ROW,
         )
         self._scrollbar = ttk.Scrollbar(
             self.body, orient=tk.VERTICAL, style="Echo.Vertical.TScrollbar", command=self.canvas.yview
@@ -340,8 +339,14 @@ class Explorer(tk.Frame):
         self.canvas.bind("<Motion>", self._on_motion)
         self.canvas.bind("<Leave>", self._on_leave)
         self.canvas.bind("<MouseWheel>", self._on_wheel)
-        self.canvas.bind("<Button-4>", lambda _e: self.canvas.yview_scroll(-3, "units"))
-        self.canvas.bind("<Button-5>", lambda _e: self.canvas.yview_scroll(3, "units"))
+        try:
+            # Tk 9 on macOS reports trackpad two-finger scrolling as <TouchpadScroll>,
+            # not <MouseWheel>; Tk 8.6 has no such event.
+            self.canvas.bind("<TouchpadScroll>", self._on_touchpad)
+        except tk.TclError:
+            pass
+        self.canvas.bind("<Button-4>", lambda _e: self._scroll_by(-3 * self.ROW))
+        self.canvas.bind("<Button-5>", lambda _e: self._scroll_by(3 * self.ROW))
         self.canvas.bind("<Up>", lambda _e: self._move(-1))
         self.canvas.bind("<Down>", lambda _e: self._move(1))
         self.canvas.bind("<Right>", lambda _e: self._expand_selected(True))
@@ -512,10 +517,24 @@ class Explorer(tk.Frame):
             self._hover = None
             self._draw()
 
+    def _scroll_by(self, pixels: float) -> None:
+        total = len(self._rows) * self.ROW
+        room = total - self.canvas.winfo_height()
+        if room <= 0:
+            return
+        top = min(max(self.canvas.canvasy(0) + pixels, 0), room)
+        self.canvas.yview_moveto(top / total)
+
     def _on_wheel(self, event: tk.Event) -> None:
         delta = event.delta
-        units = -int(delta / 120) if abs(delta) >= 120 else (-1 if delta > 0 else 1)
-        self.canvas.yview_scroll(units, "units")
+        # Windows sends multiples of 120; macOS mouse wheels send small, accelerated values.
+        pixels = delta / 120 * self.ROW * 2 if abs(delta) >= 120 else delta * 8
+        self._scroll_by(-pixels)
+
+    def _on_touchpad(self, event: tk.Event) -> None:
+        _dx, dy = self.tk.call("tk::PreciseScrollDeltas", event.delta)
+        if dy:
+            self._scroll_by(-int(dy))
 
     def _on_click(self, event: tk.Event) -> None:
         self.canvas.focus_set()
