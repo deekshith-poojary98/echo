@@ -188,6 +188,7 @@ docs/_site/
 nice-to-have.md
 vision.md
 build.sh
+release-process.md
 echo-language-report-*.md
 
 # Rust
