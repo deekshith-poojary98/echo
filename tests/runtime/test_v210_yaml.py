@@ -33,6 +33,19 @@ say(yamlParse("3.5").type());
     assert result.lines == ["null", "null", "float"]
 
 
+def test_yaml_whole_float_stays_float_not_int():
+    result = run_echo(
+        """
+n: dynamic = yamlParse("20.0");
+say(type(n));
+say(n / 8);
+"""
+    )
+    assert result.exit_code == 0, result.output
+    assert result.lines[0] == "float"
+    assert result.lines[1].startswith("2.5")
+
+
 def test_yaml_parse_bad_type():
     result = run_echo("yamlParse(1);\n")
     assert result.exit_code == 1

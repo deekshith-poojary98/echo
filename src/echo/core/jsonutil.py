@@ -80,8 +80,10 @@ def json_to_echo(raw: object, location: SourceLocation | None = None) -> object:
     if isinstance(raw, float):
         if not math.isfinite(raw):
             raise EchoRuntimeError("JSON number must be finite", location, code="E2806")
-        if raw.is_integer():
-            return int(raw)
+        # Keep IEEE floats as floats. json.loads("1") is already an int;
+        # json.loads("1.0") / "1e23" are floats. Converting integer-valued
+        # floats with int() turned 1e23 into 99999999999999991611392 and
+        # made parseJson("20.0") / 8 use truncated integer division.
         return raw
     if isinstance(raw, list):
         return [json_to_echo(item, location) for item in raw]

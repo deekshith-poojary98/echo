@@ -20,6 +20,19 @@ def test_for_by_zero_is_an_error():
     assert "by 0" in result.output
 
 
+def test_for_non_integral_float_bounds_are_an_error():
+    # int(1.9) used to silently start the loop at 1.
+    result = run_echo("for i: int in 1.9..4 { say(i); }\n")
+    assert result.exit_code == 1
+    assert "convertible to int" in result.output
+
+
+def test_range_list_non_integral_float_bounds_are_an_error():
+    result = run_echo("say(rangeList(1.9, 4));\n")
+    assert result.exit_code == 1
+    assert "convertible to int" in result.output
+
+
 def test_compound_assignment():
     result = run_echo("x: int = 1;\nx += 2;\nsay(x);\n")
     assert result.exit_code == 0

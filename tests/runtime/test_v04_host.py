@@ -89,6 +89,45 @@ def test_env_or_fallback():
     assert result.lines == ["unknown", "/tmp"]
 
 
+def test_read_file_preserves_cr_and_crlf(tmp_path):
+    # Path.read_text() uses universal newlines, so a CRLF file was rewritten
+    # as LF and lone CR bytes were dropped.
+    notes = tmp_path / "notes.txt"
+    notes.write_bytes(b"a\r\nb\rc")
+    result = run_echo(
+        """
+text: str = readFile("notes.txt");
+say(text.length());
+say(text.contains("\\r"));
+writeFile("out.txt", text);
+""",
+        host=Host(require_std=False, cwd=tmp_path),
+    )
+    assert result.exit_code == 0, result.output
+    assert result.lines == ["6", "true"]
+    assert (tmp_path / "out.txt").read_bytes() == b"a\r\nb\rc"
+
+
+def test_read_file_or_preserves_crlf(tmp_path):
+    notes = tmp_path / "notes.txt"
+    notes.write_bytes(b"x\r\ny")
+    result = run_echo(
+        'text: str = readFileOr("notes.txt", "");\nsay(text.length());\nsay(text.contains("\\r"));\n',
+        host=Host(require_std=False, cwd=tmp_path),
+    )
+    assert result.exit_code == 0, result.output
+    assert result.lines == ["4", "true"]
+
+
+def test_write_file_preserves_crlf(tmp_path):
+    result = run_echo(
+        'writeFile("out.txt", "a\\r\\nb");\n',
+        host=Host(require_std=False, cwd=tmp_path),
+    )
+    assert result.exit_code == 0, result.output
+    assert (tmp_path / "out.txt").read_bytes() == b"a\r\nb"
+
+
 def test_read_and_write_file(tmp_path):
     notes = tmp_path / "notes.txt"
     notes.write_text("hello", encoding="utf-8")
@@ -175,6 +214,34 @@ def test_parse_json_float_stays_float():
     result = run_echo('say(parseJson("1.5").type());\n')
     assert result.exit_code == 0, result.output
     assert result.output.strip() == "float"
+
+
+def test_parse_json_whole_float_stays_float_not_int():
+    # json.loads("20.0") is a float. int(20.0) made n / 8 use truncated
+    # integer division (2) instead of 2.5.
+    result = run_echo(
+        """
+n: dynamic = parseJson("20.0");
+say(type(n));
+say(n / 8);
+"""
+    )
+    assert result.exit_code == 0, result.output
+    assert result.lines[0] == "float"
+    assert result.lines[1].startswith("2.5")
+
+
+def test_parse_json_scientific_does_not_become_wrong_int():
+    # int(float("1e23")) is 99999999999999991611392, not 10**23.
+    result = run_echo(
+        """
+n: dynamic = parseJson("1e23");
+say(type(n));
+say(n == 1e23);
+"""
+    )
+    assert result.exit_code == 0, result.output
+    assert result.lines == ["float", "true"]
 
 
 def test_imported_module_sees_same_args(tmp_path):
