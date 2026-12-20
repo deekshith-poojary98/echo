@@ -888,6 +888,10 @@ def require_int_convertible(
         raise EchoTypeError(f"{what} must be convertible to int", location, code=code)
     if _is_nonfinite_float(value):
         raise EchoTypeError(f"{what} must be convertible to int", location, code=code)
+    if isinstance(value, float) and not value.is_integer():
+        # int(1.9) is 1. for-loops / rangeList then silently skipped or
+        # extra-iterated compared to the written bounds.
+        raise EchoTypeError(f"{what} must be convertible to int", location, code=code)
     return int(value)
 
 
@@ -1105,7 +1109,9 @@ def do_read_file(path: object, host: Host, location: SourceLocation | None = Non
     if _existing_non_file(target):
         raise EchoRuntimeError(f"not a file: {path}", location, code="E2802")
     try:
-        return target.read_text(encoding="utf-8")
+        # read_text() uses universal newlines (newline=None), so CRLF / CR
+        # files were silently rewritten as LF. Decode the raw bytes instead.
+        return target.read_bytes().decode("utf-8")
     except FileNotFoundError as exc:
         raise EchoRuntimeError(f"file not found: {path}", location, code="E2802") from exc
     except UnicodeDecodeError as exc:
@@ -1124,7 +1130,7 @@ def do_read_file_or(path: object, fallback: object, host: Host, location: Source
         target = host.resolve_path(path)
         if _existing_non_file(target):
             return fallback
-        return target.read_text(encoding="utf-8")
+        return target.read_bytes().decode("utf-8")
     except (FileNotFoundError, UnicodeDecodeError, OSError, ValueError):
         return fallback
 
@@ -1143,10 +1149,12 @@ def do_write_file(path: object, contents: object, host: Host, location: SourceLo
         # regular files. readFile / copyFile already reject these paths.
         raise EchoRuntimeError(f"not a file: {path}", location, code="E2803")
     try:
-        # Path.write_text() opens with mode "w" before encoding. Surrogate-escaped
-        # env() / listFiles() strings then truncated an existing file to empty
-        # and still aborted with E2803.
-        contents.encode("utf-8")
+        # Encode before opening the dest. Path.write_text() used mode "w"
+        # first, so surrogate-escaped env() / listFiles() strings truncated
+        # an existing file to empty and still aborted with E2803.
+        # write_bytes() also skips text-mode newline translation: write_text()
+        # would turn \n into os.linesep (and \r\n into \r\r\n on Windows).
+        payload = contents.encode("utf-8")
     except UnicodeEncodeError as exc:
         raise EchoRuntimeError(
             "writeFile() contents is not valid Unicode",
@@ -1154,7 +1162,7 @@ def do_write_file(path: object, contents: object, host: Host, location: SourceLo
             code="E2803",
         ) from exc
     try:
-        target.write_text(contents, encoding="utf-8")
+        target.write_bytes(payload)
     except (OSError, ValueError) as exc:
         raise EchoRuntimeError(f"cannot write file: {path}", location, code="E2803") from exc
     return None

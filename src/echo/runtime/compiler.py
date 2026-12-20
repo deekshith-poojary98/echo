@@ -277,6 +277,9 @@ class BytecodeCompiler:
         self._local_types: dict[str, TypeAnnotation] = {}
         self._in_function = False
         self._function_name = ""
+        # Unique suffix for compiler temps. Line numbers collide when two
+        # loops share a source line (`for i ... { for j ... }`).
+        self._temp_id = 0
 
     def _host_name(self, name: str) -> str:
         """trace() reports the enclosing function, which only the compiler knows."""
@@ -429,7 +432,7 @@ class BytecodeCompiler:
             return inner if op == "-" and inner in ("int", "float") else None
         if isinstance(expression, BinaryExpression):
             op = _op_lexeme(expression.operator)
-            if op in _COMPARISONS:
+            if op in _COMPARISONS or op in ("&&", "||"):
                 return "bool"
             if op in ("+", "-", "*", "/", "%"):
                 left = self._static_type(expression.left, locals_map)
@@ -774,7 +777,7 @@ class BytecodeCompiler:
 
         main.code_offset = main_start
         main.code_len = self.chunk.current() - main_start
-        main.local_count = len(locals_map)
+        main.local_count = self._slot_count(locals_map)
         self.chunk.functions[main_index] = main
         return encode_chunk(self.chunk)
 
@@ -881,7 +884,7 @@ class BytecodeCompiler:
 
         init_info.code_offset = init_start
         init_info.code_len = self.chunk.current() - init_start
-        init_info.local_count = len(locals_map)
+        init_info.local_count = self._slot_count(locals_map)
         self.chunk.functions[init_index] = init_info
         return self.chunk, init_index
 
@@ -1013,7 +1016,7 @@ class BytecodeCompiler:
             info = self.chunk.functions[index]
             info.code_offset = start
             info.code_len = self.chunk.current() - start
-            info.local_count = max(info.local_count, len(locals_map))
+            info.local_count = max(info.local_count, self._slot_count(locals_map))
             self.chunk.functions[index] = info
             self._finish_unchecked_entry(index, checked_end)
             self._current_class = prev_class
@@ -1027,7 +1030,7 @@ class BytecodeCompiler:
         info = self.chunk.functions[index]
         info.code_offset = start
         info.code_len = self.chunk.current() - start
-        info.local_count = max(info.local_count, len(locals_map))
+        info.local_count = max(info.local_count, self._slot_count(locals_map))
         self.chunk.functions[index] = info
         self._finish_unchecked_entry(index, checked_end)
         self._current_class = prev_class
@@ -1092,10 +1095,62 @@ class BytecodeCompiler:
         self.chunk.emit(Op.FREEZE, _CALL_SITE)
         self.chunk.emit(Op.POP, _CALL_SITE)
 
+    def _slot_count(self, locals_map: dict[str, int]) -> int:
+        return max(locals_map.values(), default=-1) + 1
+
     def _local(self, locals_map: dict[str, int], name: str) -> int:
         if name not in locals_map:
-            locals_map[name] = len(locals_map)
+            locals_map[name] = self._slot_count(locals_map)
         return locals_map[name]
+
+    def _fresh_local(self, locals_map: dict[str, int]) -> int:
+        """Allocate a slot that is not tied to a source name (loop temps)."""
+        self._temp_id += 1
+        name = f"__tmp_{self._temp_id}"
+        slot = self._slot_count(locals_map)
+        locals_map[name] = slot
+        return slot
+
+    def _bind_loop_var(
+        self,
+        locals_map: dict[str, int],
+        name: str,
+        var_type: TypeAnnotation | None,
+    ) -> tuple[int, tuple]:
+        """Give the loop variable its own slot so it can shadow an outer binding.
+
+        The Python walker creates a fresh Environment per iteration. Native
+        locals are function-wide, so reusing `locals_map[name]` overwrote the
+        outer variable and nested `for i` loops smashed each other.
+        """
+        saved = (
+            name in locals_map,
+            locals_map.get(name),
+            name in self._local_types,
+            self._local_types.get(name),
+            name in self._local_class_types,
+            self._local_class_types.get(name),
+        )
+        slot = self._fresh_local(locals_map)
+        locals_map[name] = slot
+        if var_type is not None:
+            self._local_types[name] = var_type
+        return slot, saved
+
+    def _unbind_loop_var(self, locals_map: dict[str, int], name: str, saved: tuple) -> None:
+        had, slot, had_type, typ, had_class, cls = saved
+        if had:
+            locals_map[name] = slot
+        else:
+            locals_map.pop(name, None)
+        if had_type:
+            self._local_types[name] = typ
+        else:
+            self._local_types.pop(name, None)
+        if had_class:
+            self._local_class_types[name] = cls
+        else:
+            self._local_class_types.pop(name, None)
 
     def _compile_statement(self, statement: Statement, locals_map: dict[str, int]) -> None:
         line = _pos(statement)
@@ -1452,136 +1507,148 @@ class BytecodeCompiler:
     def _compile_foreach(self, statement: ForeachStatement, locals_map: dict[str, int]) -> None:
         """foreach x: T in xs { body } → index loop over list length."""
         line = _pos(statement)
-        list_slot = self._local(locals_map, f"__foreach_list_{line}")
-        idx_slot = self._local(locals_map, f"__foreach_i_{line}")
-        var_slot = self._local(locals_map, statement.var)
-        self._compile_expression(statement.iterable, locals_map)
-        self.chunk.emit(Op.ITER_SNAPSHOT, line)
-        self.chunk.emit(Op.STORE_LOCAL, line)
-        self.chunk.emit_u16(list_slot)
-        zero = self.chunk.add_const(0)
-        self.chunk.emit(Op.LOAD_CONST, line)
-        self.chunk.emit_u32(zero)
-        self.chunk.emit(Op.STORE_LOCAL, line)
-        self.chunk.emit_u16(idx_slot)
-        loop_start = self.chunk.current()
-        ctx = _LoopCtx(continue_target=0, use_continue_jumps=True)
-        self._loops.append(ctx)
-        self.chunk.emit(Op.LOAD_LOCAL, line)
-        self.chunk.emit_u16(idx_slot)
-        self.chunk.emit(Op.LOAD_LOCAL, line)
-        self.chunk.emit_u16(list_slot)
-        self.chunk.emit(Op.LEN, line)
-        self.chunk.emit(Op.LT, line)
-        jump_exit = self.chunk.current()
-        self.chunk.emit(Op.JUMP_IF_FALSE, line)
-        self.chunk.emit_i32(0)
-        self.chunk.emit(Op.LOAD_LOCAL, line)
-        self.chunk.emit_u16(list_slot)
-        self.chunk.emit(Op.LOAD_LOCAL, line)
-        self.chunk.emit_u16(idx_slot)
-        self.chunk.emit(Op.INDEX_GET, line)
-        self.chunk.emit(Op.STORE_LOCAL, line)
-        self.chunk.emit_u16(var_slot)
-        for child in statement.body:
-            self._compile_statement(child, locals_map)
-        continue_pos = self.chunk.current()
-        self._patch_continues(ctx, continue_pos)
-        self.chunk.emit(Op.LOAD_LOCAL, line)
-        self.chunk.emit_u16(idx_slot)
-        one = self.chunk.add_const(1)
-        self.chunk.emit(Op.LOAD_CONST, line)
-        self.chunk.emit_u32(one)
-        self.chunk.emit(Op.ADD, line)
-        self.chunk.emit(Op.STORE_LOCAL, line)
-        self.chunk.emit_u16(idx_slot)
-        self.chunk.emit(Op.JUMP, line)
-        self.chunk.emit_i32(loop_start - (self.chunk.current() + 4))
-        exit_pos = self.chunk.current()
-        self.chunk.patch_i32(jump_exit + 1, exit_pos - (jump_exit + 5))
-        self._patch_breaks(ctx, exit_pos)
-        self._loops.pop()
+        list_slot = self._fresh_local(locals_map)
+        idx_slot = self._fresh_local(locals_map)
+        var_slot, saved_var = self._bind_loop_var(locals_map, statement.var, statement.var_type)
+        try:
+            self._compile_expression(statement.iterable, locals_map)
+            self.chunk.emit(Op.ITER_SNAPSHOT, line)
+            self.chunk.emit(Op.STORE_LOCAL, line)
+            self.chunk.emit_u16(list_slot)
+            zero = self.chunk.add_const(0)
+            self.chunk.emit(Op.LOAD_CONST, line)
+            self.chunk.emit_u32(zero)
+            self.chunk.emit(Op.STORE_LOCAL, line)
+            self.chunk.emit_u16(idx_slot)
+            loop_start = self.chunk.current()
+            ctx = _LoopCtx(continue_target=0, use_continue_jumps=True)
+            self._loops.append(ctx)
+            self.chunk.emit(Op.LOAD_LOCAL, line)
+            self.chunk.emit_u16(idx_slot)
+            self.chunk.emit(Op.LOAD_LOCAL, line)
+            self.chunk.emit_u16(list_slot)
+            self.chunk.emit(Op.LEN, line)
+            self.chunk.emit(Op.LT, line)
+            jump_exit = self.chunk.current()
+            self.chunk.emit(Op.JUMP_IF_FALSE, line)
+            self.chunk.emit_i32(0)
+            self.chunk.emit(Op.LOAD_LOCAL, line)
+            self.chunk.emit_u16(list_slot)
+            self.chunk.emit(Op.LOAD_LOCAL, line)
+            self.chunk.emit_u16(idx_slot)
+            self.chunk.emit(Op.INDEX_GET, line)
+            self._emit_type_check(
+                statement.var_type,
+                f"[E2703] Loop variable {statement.var} must be of type "
+                f"{format_type(statement.var_type)}, got {{}}",
+                line,
+            )
+            self.chunk.emit(Op.STORE_LOCAL, line)
+            self.chunk.emit_u16(var_slot)
+            for child in statement.body:
+                self._compile_statement(child, locals_map)
+            continue_pos = self.chunk.current()
+            self._patch_continues(ctx, continue_pos)
+            self.chunk.emit(Op.LOAD_LOCAL, line)
+            self.chunk.emit_u16(idx_slot)
+            one = self.chunk.add_const(1)
+            self.chunk.emit(Op.LOAD_CONST, line)
+            self.chunk.emit_u32(one)
+            self.chunk.emit(Op.ADD, line)
+            self.chunk.emit(Op.STORE_LOCAL, line)
+            self.chunk.emit_u16(idx_slot)
+            self.chunk.emit(Op.JUMP, line)
+            self.chunk.emit_i32(loop_start - (self.chunk.current() + 4))
+            exit_pos = self.chunk.current()
+            self.chunk.patch_i32(jump_exit + 1, exit_pos - (jump_exit + 5))
+            self._patch_breaks(ctx, exit_pos)
+            self._loops.pop()
+        finally:
+            self._unbind_loop_var(locals_map, statement.var, saved_var)
 
     def _compile_for(self, statement: ForStatement, locals_map: dict[str, int]) -> None:
         """Numeric for: cache bounds, abort on by 0, compare using step sign."""
         line = _pos(statement)
-        slot = self._local(locals_map, statement.var)
-        end_slot = self._local(locals_map, f"__for_end_{line}")
-        step_slot = self._local(locals_map, f"__for_step_{line}")
-        self._compile_expression(statement.start, locals_map)
-        self.chunk.emit(Op.STORE_LOCAL, line)
-        self.chunk.emit_u16(slot)
-        self._compile_expression(statement.end, locals_map)
-        self.chunk.emit(Op.STORE_LOCAL, line)
-        self.chunk.emit_u16(end_slot)
-        self._compile_expression(statement.step, locals_map)
-        self.chunk.emit(Op.STORE_LOCAL, line)
-        self.chunk.emit_u16(step_slot)
+        slot, saved_var = self._bind_loop_var(locals_map, statement.var, statement.var_type)
+        end_slot = self._fresh_local(locals_map)
+        step_slot = self._fresh_local(locals_map)
+        try:
+            self._compile_expression(statement.start, locals_map)
+            self.chunk.emit(Op.STORE_LOCAL, line)
+            self.chunk.emit_u16(slot)
+            self._compile_expression(statement.end, locals_map)
+            self.chunk.emit(Op.STORE_LOCAL, line)
+            self.chunk.emit_u16(end_slot)
+            self._compile_expression(statement.step, locals_map)
+            self.chunk.emit(Op.STORE_LOCAL, line)
+            self.chunk.emit_u16(step_slot)
 
-        zero = self.chunk.add_const(0)
-        self.chunk.emit(Op.LOAD_LOCAL, line)
-        self.chunk.emit_u16(step_slot)
-        self.chunk.emit(Op.LOAD_CONST, line)
-        self.chunk.emit_u32(zero)
-        self.chunk.emit(Op.EQ, line)
-        jump_nonzero = self.chunk.current()
-        self.chunk.emit(Op.JUMP_IF_FALSE, line)
-        self.chunk.emit_i32(0)
-        msg_idx = self.chunk.add_const("[E2702] for-loop step 'by 0' is not allowed")
-        self.chunk.emit(Op.LOAD_CONST, line)
-        self.chunk.emit_u32(msg_idx)
-        self.chunk.emit(Op.ABORT, line)
-        after_zero = self.chunk.current()
-        self.chunk.patch_i32(jump_nonzero + 1, after_zero - (jump_nonzero + 5))
+            zero = self.chunk.add_const(0)
+            self.chunk.emit(Op.LOAD_LOCAL, line)
+            self.chunk.emit_u16(step_slot)
+            self.chunk.emit(Op.LOAD_CONST, line)
+            self.chunk.emit_u32(zero)
+            self.chunk.emit(Op.EQ, line)
+            jump_nonzero = self.chunk.current()
+            self.chunk.emit(Op.JUMP_IF_FALSE, line)
+            self.chunk.emit_i32(0)
+            msg_idx = self.chunk.add_const("[E2702] for-loop step 'by 0' is not allowed")
+            self.chunk.emit(Op.LOAD_CONST, line)
+            self.chunk.emit_u32(msg_idx)
+            self.chunk.emit(Op.ABORT, line)
+            after_zero = self.chunk.current()
+            self.chunk.patch_i32(jump_nonzero + 1, after_zero - (jump_nonzero + 5))
 
-        loop_start = self.chunk.current()
-        ctx = _LoopCtx(continue_target=0, use_continue_jumps=True)
-        self._loops.append(ctx)
-        self.chunk.emit(Op.LOAD_LOCAL, line)
-        self.chunk.emit_u16(step_slot)
-        self.chunk.emit(Op.LOAD_CONST, line)
-        self.chunk.emit_u32(zero)
-        self.chunk.emit(Op.GT, line)
-        jump_negative = self.chunk.current()
-        self.chunk.emit(Op.JUMP_IF_FALSE, line)
-        self.chunk.emit_i32(0)
-        self.chunk.emit(Op.LOAD_LOCAL, line)
-        self.chunk.emit_u16(slot)
-        self.chunk.emit(Op.LOAD_LOCAL, line)
-        self.chunk.emit_u16(end_slot)
-        self.chunk.emit(Op.LE if statement.inclusive else Op.LT, line)
-        jump_join = self.chunk.current()
-        self.chunk.emit(Op.JUMP, line)
-        self.chunk.emit_i32(0)
-        negative_pos = self.chunk.current()
-        self.chunk.patch_i32(jump_negative + 1, negative_pos - (jump_negative + 5))
-        self.chunk.emit(Op.LOAD_LOCAL, line)
-        self.chunk.emit_u16(slot)
-        self.chunk.emit(Op.LOAD_LOCAL, line)
-        self.chunk.emit_u16(end_slot)
-        self.chunk.emit(Op.GE if statement.inclusive else Op.GT, line)
-        join_pos = self.chunk.current()
-        self.chunk.patch_i32(jump_join + 1, join_pos - (jump_join + 5))
-        jump_exit = self.chunk.current()
-        self.chunk.emit(Op.JUMP_IF_FALSE, line)
-        self.chunk.emit_i32(0)
-        for child in statement.body:
-            self._compile_statement(child, locals_map)
-        continue_pos = self.chunk.current()
-        self._patch_continues(ctx, continue_pos)
-        self.chunk.emit(Op.LOAD_LOCAL, line)
-        self.chunk.emit_u16(slot)
-        self.chunk.emit(Op.LOAD_LOCAL, line)
-        self.chunk.emit_u16(step_slot)
-        self.chunk.emit(Op.ADD, line)
-        self.chunk.emit(Op.STORE_LOCAL, line)
-        self.chunk.emit_u16(slot)
-        self.chunk.emit(Op.JUMP, line)
-        self.chunk.emit_i32(loop_start - (self.chunk.current() + 4))
-        exit_pos = self.chunk.current()
-        self.chunk.patch_i32(jump_exit + 1, exit_pos - (jump_exit + 5))
-        self._patch_breaks(ctx, exit_pos)
-        self._loops.pop()
+            loop_start = self.chunk.current()
+            ctx = _LoopCtx(continue_target=0, use_continue_jumps=True)
+            self._loops.append(ctx)
+            self.chunk.emit(Op.LOAD_LOCAL, line)
+            self.chunk.emit_u16(step_slot)
+            self.chunk.emit(Op.LOAD_CONST, line)
+            self.chunk.emit_u32(zero)
+            self.chunk.emit(Op.GT, line)
+            jump_negative = self.chunk.current()
+            self.chunk.emit(Op.JUMP_IF_FALSE, line)
+            self.chunk.emit_i32(0)
+            self.chunk.emit(Op.LOAD_LOCAL, line)
+            self.chunk.emit_u16(slot)
+            self.chunk.emit(Op.LOAD_LOCAL, line)
+            self.chunk.emit_u16(end_slot)
+            self.chunk.emit(Op.LE if statement.inclusive else Op.LT, line)
+            jump_join = self.chunk.current()
+            self.chunk.emit(Op.JUMP, line)
+            self.chunk.emit_i32(0)
+            negative_pos = self.chunk.current()
+            self.chunk.patch_i32(jump_negative + 1, negative_pos - (jump_negative + 5))
+            self.chunk.emit(Op.LOAD_LOCAL, line)
+            self.chunk.emit_u16(slot)
+            self.chunk.emit(Op.LOAD_LOCAL, line)
+            self.chunk.emit_u16(end_slot)
+            self.chunk.emit(Op.GE if statement.inclusive else Op.GT, line)
+            join_pos = self.chunk.current()
+            self.chunk.patch_i32(jump_join + 1, join_pos - (jump_join + 5))
+            jump_exit = self.chunk.current()
+            self.chunk.emit(Op.JUMP_IF_FALSE, line)
+            self.chunk.emit_i32(0)
+            for child in statement.body:
+                self._compile_statement(child, locals_map)
+            continue_pos = self.chunk.current()
+            self._patch_continues(ctx, continue_pos)
+            self.chunk.emit(Op.LOAD_LOCAL, line)
+            self.chunk.emit_u16(slot)
+            self.chunk.emit(Op.LOAD_LOCAL, line)
+            self.chunk.emit_u16(step_slot)
+            self.chunk.emit(Op.ADD, line)
+            self.chunk.emit(Op.STORE_LOCAL, line)
+            self.chunk.emit_u16(slot)
+            self.chunk.emit(Op.JUMP, line)
+            self.chunk.emit_i32(loop_start - (self.chunk.current() + 4))
+            exit_pos = self.chunk.current()
+            self.chunk.patch_i32(jump_exit + 1, exit_pos - (jump_exit + 5))
+            self._patch_breaks(ctx, exit_pos)
+            self._loops.pop()
+        finally:
+            self._unbind_loop_var(locals_map, statement.var, saved_var)
 
     def _compile_expression(self, expression: Expression, locals_map: dict[str, int]) -> None:
         line = _pos(expression)
@@ -1656,6 +1723,9 @@ class BytecodeCompiler:
                 self.chunk.emit(Op.POP, line)
                 self._compile_expression(expression.right, locals_map)
                 self.chunk.patch_i32(jump + 1, self.chunk.current() - (jump + 5))
+                # Walker returns bool, not the operand. `!!` is Op.NOT twice.
+                self.chunk.emit(Op.NOT, line)
+                self.chunk.emit(Op.NOT, line)
                 return
             if op == "||":
                 self._compile_expression(expression.left, locals_map)
@@ -1666,6 +1736,8 @@ class BytecodeCompiler:
                 self.chunk.emit(Op.POP, line)
                 self._compile_expression(expression.right, locals_map)
                 self.chunk.patch_i32(jump + 1, self.chunk.current() - (jump + 5))
+                self.chunk.emit(Op.NOT, line)
+                self.chunk.emit(Op.NOT, line)
                 return
             bin_op = _BIN_OPS.get(op)
             if bin_op is None:
@@ -1768,7 +1840,8 @@ class BytecodeCompiler:
             return
         if isinstance(expression, HashLiteral):
             for pair in expression.pairs:
-                key_idx = self.chunk.add_const(pair.key)
+                # pair.key is a raw lexeme, same as StringLiteralExpression.
+                key_idx = self.chunk.add_const(unescape_string(pair.key))
                 self.chunk.emit(Op.LOAD_CONST, line)
                 self.chunk.emit_u32(key_idx)
                 self._compile_expression(pair.value, locals_map)

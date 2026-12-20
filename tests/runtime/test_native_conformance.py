@@ -239,6 +239,62 @@ say(h["b"]);
 """,
     ),
     (
+        "hash_escaped_key",
+        """
+quoted: hash = { "he said \\"hi\\"": 1 };
+say(quoted.has("he said \\"hi\\""));
+say(quoted["he said \\"hi\\""]);
+tabbed: hash = { "a\\tb": 2 };
+say(tabbed.has("a\\tb"));
+say(tabbed["a\\tb"]);
+""",
+    ),
+    (
+        "and_or_are_bool",
+        """
+say(1 && 2);
+say("" || "fallback");
+x: bool = 1 && 2;
+say(x);
+say(0 && 1);
+say("hi" || 0);
+""",
+    ),
+    (
+        "nested_for_same_line",
+        """
+total: int = 0;
+for i: int in 0...2 { for j: int in 0...100 { total += 1; } }
+say(total);
+""",
+    ),
+    (
+        "nested_for_same_name",
+        """
+for i: int in 0...3 {
+  for i: int in 0...2 {
+    say(i);
+  }
+}
+""",
+    ),
+    (
+        "for_does_not_clobber_outer",
+        """
+x: int = 99;
+for x: int in 0...3 {
+  say(x);
+}
+say(x);
+""",
+    ),
+    (
+        "nested_foreach_same_line",
+        """
+foreach a: int in [1, 2] { foreach b: int in [10, 20] { say(a); say(b); } }
+""",
+    ),
+    (
         "hash_stored_null",
         """
 h = { "a": null };
@@ -544,6 +600,27 @@ def test_native_runtime_error_maps_codes_to_error_classes():
         assert type(_native_runtime_error("boom", "<t>", "", 1, 1, code)) is error_class
     plain = _native_runtime_error("for-loop step 'by 0' is not allowed", "<t>", "", 1, 1, "E2702")
     assert type(plain).__name__ == "EchoRuntimeError"
+
+
+@require_vm
+def test_native_foreach_rejects_wrong_element_type():
+    from echo.errors import EchoTypeError
+    from echo.runtime.native import run_native_source
+
+    with pytest.raises(EchoTypeError) as exc:
+        run_native_source(
+            """
+items: list = [];
+items.push(1);
+items.push("x");
+foreach v: int in items {
+  say(v);
+}
+""",
+            host=Host(require_std=True),
+        )
+    assert exc.value.code == "E2703"
+    assert "Loop variable v" in exc.value.message
 
 
 @require_vm
