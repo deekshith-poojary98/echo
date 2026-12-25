@@ -911,9 +911,18 @@ mod tests {
         };
         assert!(n.is_nan());
         assert_eq!(equals(nan, nan, &heap), Ok(true));
-        assert_eq!(compare(nan, Value::Float(0.0), &heap).unwrap(), OrderingLike::Unordered);
-        assert_eq!(compare(Value::Float(0.0), nan, &heap).unwrap(), OrderingLike::Unordered);
-        assert_eq!(compare(Value::Float(1.0), Value::Float(2.0), &heap).unwrap(), OrderingLike::Less);
+        assert_eq!(
+            compare(nan, Value::Float(0.0), &heap).unwrap(),
+            OrderingLike::Unordered
+        );
+        assert_eq!(
+            compare(Value::Float(0.0), nan, &heap).unwrap(),
+            OrderingLike::Unordered
+        );
+        assert_eq!(
+            compare(Value::Float(1.0), Value::Float(2.0), &heap).unwrap(),
+            OrderingLike::Less
+        );
     }
 
     #[test]
