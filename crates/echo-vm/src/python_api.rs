@@ -269,6 +269,18 @@ fn call_host(
     py_to_value(&result, ctx, &mut vm).map_err(|e| fail(format!("host return marshalling: {e}")))
 }
 
+/// PyO3's `num-bigint` feature targets 0.4, and 0.5 is a different type.
+/// Decimal text is the stable bridge for integers that do not fit in `i64`.
+fn bigint_to_py<'py>(py: Python<'py>, value: &BigInt) -> PyResult<Bound<'py, PyAny>> {
+    py.get_type::<PyInt>().call1((value.to_string(),))
+}
+
+fn bigint_from_py(obj: &Bound<'_, PyAny>) -> PyResult<BigInt> {
+    let text: String = obj.str()?.extract()?;
+    text.parse::<BigInt>()
+        .map_err(|_| PyValueError::new_err("invalid integer"))
+}
+
 fn value_to_py<'py>(
     py: Python<'py>,
     ctx: &Rc<Ctx>,
@@ -280,7 +292,7 @@ fn value_to_py<'py>(
         Value::Null => Ok(py.None().into_bound(py)),
         Value::Bool(b) => Ok(PyBool::new(py, b).to_owned().into_any()),
         Value::Int(i) => Ok(i.into_pyobject(py)?.into_any()),
-        Value::BigInt(id) => Ok(heap.bigint(id).clone().into_pyobject(py)?.into_any()),
+        Value::BigInt(id) => bigint_to_py(py, heap.bigint(id)),
         Value::Float(f) => Ok(PyFloat::new(py, f).into_any()),
         Value::Str(id) => Ok(PyString::new(py, heap.str(id)).into_any()),
         Value::List(id) => {
@@ -343,8 +355,7 @@ fn py_to_value(obj: &Bound<'_, PyAny>, ctx: &Rc<Ctx>, vm: &mut Vm) -> PyResult<V
         if let Ok(i) = obj.extract::<i64>() {
             return Ok(Value::Int(i));
         }
-        let big: BigInt = obj.extract()?;
-        return Ok(vm.heap.alloc_int(big));
+        return Ok(vm.heap.alloc_int(bigint_from_py(obj)?));
     }
     if let Ok(f) = obj.cast::<PyFloat>() {
         return Ok(Value::Float(f.value()));
