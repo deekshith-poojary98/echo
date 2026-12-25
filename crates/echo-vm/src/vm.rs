@@ -1104,7 +1104,7 @@ impl Vm {
                 Ok(Value::List(id))
             }
             Builtin::Slice => slice_value(first, nth(1), nth(2), heap),
-            Builtin::Clone => Ok(clone_value(first, heap)),
+            Builtin::Clone => clone_value(first, heap),
             Builtin::Fail => {
                 let Value::Str(id) = first else {
                     return Err("fail() message must be a string".into());
@@ -1136,12 +1136,7 @@ impl Vm {
                     heap.list(id).borrow_mut().clear();
                     Ok(Value::List(id))
                 }
-                Value::Hash(id) => {
-                    heap.hash(id).borrow_mut().clear();
-                    Ok(Value::Hash(id))
-                }
-                Value::Str(_) => Ok(heap.alloc_str("")),
-                _ => Err("empty() can only be called on lists, hashes, or strings".into()),
+                _ => Err("empty() can only be called on lists".into()),
             },
             Builtin::Reverse => match first {
                 Value::List(id) => {
@@ -1594,7 +1589,30 @@ fn slice_bound(v: Value) -> Result<usize, String> {
     }
 }
 
-fn clone_value(v: Value, heap: &mut Heap) -> Value {
+fn clone_value(v: Value, heap: &mut Heap) -> Result<Value, String> {
+    clone_rec(v, heap, &mut HashMap::new(), 0)
+}
+
+fn clone_rec(
+    v: Value,
+    heap: &mut Heap,
+    memo: &mut HashMap<(u8, u32), Value>,
+    depth: u32,
+) -> Result<Value, String> {
+    if depth > 200 {
+        return Err("[E2609] Cannot clone a value nested too deeply".into());
+    }
+    let key = match v {
+        Value::List(id) => Some((1u8, id)),
+        Value::Hash(id) => Some((2u8, id)),
+        Value::Instance(id) => Some((3u8, id)),
+        _ => None,
+    };
+    if let Some(key) = key {
+        if let Some(existing) = memo.get(&key) {
+            return Ok(*existing);
+        }
+    }
     match v {
         Value::Null
         | Value::Bool(_)
@@ -1603,26 +1621,50 @@ fn clone_value(v: Value, heap: &mut Heap) -> Value {
         | Value::Float(_)
         | Value::Function(_)
         | Value::Builtin(_)
-        | Value::HostBuiltin(_) => v,
-        Value::Str(id) => heap.alloc_str(heap.str(id).to_string()),
+        | Value::HostBuiltin(_)
+        | Value::Str(_) => Ok(v),
         Value::List(id) => {
-            let items: Vec<Value> = heap.list(id).borrow().clone();
-            let cloned: Vec<Value> = items.iter().map(|item| clone_value(*item, heap)).collect();
-            heap.alloc_list(cloned)
+            let cloned = heap.alloc_list(Vec::new());
+            memo.insert((1, id), cloned);
+            let items = heap.list(id).borrow().clone();
+            let mut out = Vec::with_capacity(items.len());
+            for item in items {
+                out.push(clone_rec(item, heap, memo, depth + 1)?);
+            }
+            let Value::List(cid) = cloned else {
+                unreachable!("alloc_list")
+            };
+            *heap.list(cid).borrow_mut() = out;
+            Ok(cloned)
         }
         Value::Hash(id) => {
-            let pairs: Vec<(Rc<str>, Value)> = heap.hash(id).borrow().clone();
-            let cloned: Vec<(Rc<str>, Value)> = pairs
-                .into_iter()
-                .map(|(k, val)| (k, clone_value(val, heap)))
-                .collect();
-            heap.alloc_hash(cloned)
+            let cloned = heap.alloc_hash(Vec::new());
+            memo.insert((2, id), cloned);
+            let pairs = heap.hash(id).borrow().clone();
+            let mut out = Vec::with_capacity(pairs.len());
+            for (k, val) in pairs {
+                out.push((k, clone_rec(val, heap, memo, depth + 1)?));
+            }
+            let Value::Hash(cid) = cloned else {
+                unreachable!("alloc_hash")
+            };
+            *heap.hash(cid).borrow_mut() = out;
+            Ok(cloned)
         }
         Value::Instance(id) => {
             let class_id = heap.instance_class_id(id);
-            let items: Vec<Value> = heap.instance_fields(id).borrow().clone();
-            let cloned: Vec<Value> = items.iter().map(|item| clone_value(*item, heap)).collect();
-            heap.alloc_instance(class_id, cloned)
+            let cloned = heap.alloc_instance(class_id, Vec::new());
+            memo.insert((3, id), cloned);
+            let items = heap.instance_fields(id).borrow().clone();
+            let mut out = Vec::with_capacity(items.len());
+            for item in items {
+                out.push(clone_rec(item, heap, memo, depth + 1)?);
+            }
+            let Value::Instance(cid) = cloned else {
+                unreachable!("alloc_instance")
+            };
+            *heap.instance_fields(cid).borrow_mut() = out;
+            Ok(cloned)
         }
     }
 }

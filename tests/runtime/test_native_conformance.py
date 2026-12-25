@@ -517,6 +517,73 @@ other.push(other);
 say(mixed == other);
 """,
     ),
+    (
+        "if_while_for_shadow",
+        """
+fn test() {
+  x: int = 1;
+  if true {
+    x: int = 2;
+    say(x);
+  }
+  say(x);
+  n: int = 0;
+  while n < 1 {
+    x: int = 9;
+    say(x);
+    n += 1;
+  }
+  say(x);
+  for i: int in 0...1 {
+    x: int = 7;
+    say(x);
+  }
+  say(x);
+}
+test();
+""",
+    ),
+    (
+        "switch_bind_does_not_clobber",
+        """
+fn test() {
+  s: str = "outer";
+  id: int | str = "x";
+  switch id {
+    int n { say("int"); }
+    str s { say(s); }
+  }
+  say(s);
+}
+test();
+""",
+    ),
+    (
+        "nan_compare_unordered",
+        """
+x: float = 1e308;
+infv: float = x * 10.0;
+nanv: float = infv % 1.0;
+n: int = 0;
+while nanv <= 0.0 {
+  n += 1;
+  if n > 3 { break; }
+}
+say(n);
+say(nanv == nanv);
+say(nanv <= 0.0);
+""",
+    ),
+    (
+        "clone_cyclic_list",
+        """
+xs: list = [];
+xs.push(xs);
+cloned: list = xs.clone();
+say(cloned == xs);
+say(cloned);
+""",
+    ),
 ]
 
 @require_vm
@@ -635,6 +702,105 @@ def test_native_for_by_zero_is_e2702():
         )
     assert exc.value.code == "E2702"
     assert "by 0" in exc.value.message
+
+
+@require_vm
+def test_native_return_rejects_wrong_dynamic_type():
+    from echo.errors import EchoTypeError
+    from echo.runtime.native import run_native_source
+
+    with pytest.raises(EchoTypeError) as exc:
+        run_native_source(
+            """
+fn f() -> int {
+  x: dynamic = "hi";
+  return x;
+}
+say(f());
+""",
+            host=Host(require_std=True),
+        )
+    assert exc.value.code == "E2207"
+    assert "must return type int" in exc.value.message
+
+
+@require_vm
+def test_native_union_of_classes_rejects_wrong_dynamic():
+    from echo.errors import EchoTypeError
+    from echo.runtime.native import run_native_source
+
+    with pytest.raises(EchoTypeError) as exc:
+        run_native_source(
+            """
+class A { new { x: int; } }
+class B { new { y: int; } }
+fn take(v: A | B) {
+  say("accepted");
+}
+val: dynamic = "nope";
+take(val);
+""",
+            host=Host(require_std=True),
+        )
+    assert exc.value.code == "E2706"
+    assert "A | B" in exc.value.message
+
+
+@require_vm
+def test_native_member_compound_rejects_field_type():
+    from echo.errors import EchoTypeError
+    from echo.runtime.native import run_native_source
+
+    with pytest.raises(EchoTypeError) as exc:
+        run_native_source(
+            """
+class Point { new { x: int = 0; } }
+p: Point = Point {};
+p.x += 0.5;
+""",
+            host=Host(require_std=True),
+        )
+    assert exc.value.code == "E2001"
+    assert "int variable 'x'" in exc.value.message
+
+
+@require_vm
+def test_native_empty_rejects_hash():
+    from echo.errors import EchoTypeError
+    from echo.runtime.native import run_native_source
+
+    with pytest.raises(EchoTypeError) as exc:
+        run_native_source(
+            """
+fn wipe_it(x: dynamic) {
+  x.empty();
+}
+h: hash = { a: 1 };
+wipe_it(h);
+""",
+            host=Host(require_std=True),
+        )
+    assert exc.value.code == "E2401"
+    assert "empty() can only be called on lists" in exc.value.message
+
+
+@require_vm
+def test_native_object_type_rejects_wrong_hash():
+    from echo.errors import EchoRuntimeError, EchoTypeError
+    from echo.runtime.native import run_native_source
+
+    with pytest.raises((EchoTypeError, EchoRuntimeError)) as exc:
+        run_native_source(
+            """
+fn f(h: { x: int }) {
+  say("ok");
+}
+val: dynamic = { "y": 1 };
+f(val);
+""",
+            host=Host(require_std=True),
+        )
+    assert exc.value.code in {"E2706", "E2711"}
 
 
 @require_vm

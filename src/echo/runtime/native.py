@@ -181,6 +181,9 @@ _ERROR_CLASSES: dict[str, type[EchoRuntimeError]] = {
         (
             "E2001",
             "E2108",
+            "E2206",
+            "E2207",
+            "E2401",
             "E2703",
             "E2704",
             "E2705",
@@ -191,6 +194,7 @@ _ERROR_CLASSES: dict[str, type[EchoRuntimeError]] = {
             "E2716",
             "E3206",
             "E3207",
+            "E3208",
         ),
         EchoTypeError,
     ),
