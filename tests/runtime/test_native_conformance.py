@@ -584,6 +584,29 @@ say(cloned == xs);
 say(cloned);
 """,
     ),
+    (
+        "union_class_param_keeps_value",
+        """
+class A { new { x: int; } }
+class B { new { y: int; } }
+fn take(v: A | B) {
+  say("accepted");
+  say(v);
+}
+take(A { x: 1 });
+take(B { y: 2 });
+""",
+    ),
+    (
+        "object_type_param_accepts_shape",
+        """
+fn f(h: { x: int }) {
+  say("ok");
+  say(h["x"]);
+}
+f({ "x": 7 });
+""",
+    ),
 ]
 
 @require_vm

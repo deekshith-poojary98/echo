@@ -585,16 +585,19 @@ class BytecodeCompiler:
             self.chunk.emit_i32(0)
             match_jumps.append(jump)
         self.chunk.emit(Op.POP, line)
-        self.chunk.emit(Op.CHECK_TYPE, line)
+        if slot is not None:
+            self.chunk.emit(Op.CHECK_LOCAL, line)
+            self.chunk.emit_u16(slot)
+        else:
+            self.chunk.emit(Op.CHECK_TYPE, line)
         self.chunk.emit_u8(0)
         self.chunk.emit_u32(NO_CONST)
         self.chunk.emit_u32(self.chunk.add_const(message))
         match_pos = self.chunk.current()
         for jump in match_jumps:
             self.chunk.patch_i32(jump + 1, match_pos - (jump + 5))
+        # HOST_CALL type() already consumed the LOAD_LOCAL/DUP copy.
         self.chunk.emit(Op.POP, line)
-        if slot is not None:
-            self.chunk.emit(Op.POP, line)
 
     def _emit_union_class_check(
         self, mask: int, classes: list[str], message: str, line: int, slot: int | None
