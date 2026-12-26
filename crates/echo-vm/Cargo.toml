@@ -15,9 +15,11 @@ path = "src/main.rs"
 required-features = []
 
 [dependencies]
-num-bigint = "0.4"
+num-bigint = "0.5"
 num-traits = "0.2"
-pyo3 = { version = "0.30", optional = true, features = ["num-bigint"] }
+# PyO3 0.30's num-bigint feature still binds num-bigint 0.4, so conversions
+# go through decimal strings in python_api.rs instead.
+pyo3 = { version = "0.30", optional = true }
 
 [features]
 default = []
