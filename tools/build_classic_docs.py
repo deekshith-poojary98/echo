@@ -906,6 +906,10 @@ def build_home(base: str) -> str:
     <p>Lookup table for <code>E0001</code>–<code>E3901</code>, plain-language fixes for common beginner mistakes, and known limits.</p>
   </a>
 </section>
+
+<p class="home-rosetta">
+  See Echo solutions on <a href="https://rosettacode.org/wiki/Category:Echo">Rosetta Code</a>.
+</p>
 """
     return wrap_page(title="Echo", body=body, base=base, active="")
 

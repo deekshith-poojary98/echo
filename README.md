@@ -125,6 +125,7 @@ elang --runtime native hello.echo
 - [Install Echo](https://deekshith-poojary98.github.io/echo/getting-started/installation.html)
 - [First program](https://deekshith-poojary98.github.io/echo/learn/first-program.html)
 - [Language reference](https://deekshith-poojary98.github.io/echo/)
+- [Rosetta Code](https://rosettacode.org/wiki/Category:Echo)
 - [Examples](examples/)
 
 ## Development
