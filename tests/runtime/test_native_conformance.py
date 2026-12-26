@@ -607,6 +607,64 @@ fn f(h: { x: int }) {
 f({ "x": 7 });
 """,
     ),
+    (
+        "object_union_matches_either_shape",
+        """
+fn f(h: { x: int } | { y: str }) {
+  say("ok");
+}
+f({ "x": 1 });
+f({ "y": "hi" });
+""",
+    ),
+    (
+        "for_integer_valued_float_bounds",
+        """
+for i: int in 0.0...3.0 {
+  say(i);
+  say(type(i));
+}
+""",
+    ),
+    (
+        "switch_void_matches_null",
+        """
+x: dynamic = null;
+switch x {
+  void { say("void"); }
+  else { say("other"); }
+}
+""",
+    ),
+    (
+        "insertAt_preserves_nested_list_identity",
+        """
+inner: list = [1];
+xs: list = [inner];
+insertAt(xs, 0, 9);
+inner.push(2);
+say(xs[1]);
+""",
+    ),
+    (
+        "mixed_int_float_compare_beyond_mantissa",
+        """
+big: int = 9007199254740993;
+f: float = 9007199254740992.0;
+say(big == f);
+say(big > f);
+say(big <= f);
+""",
+    ),
+    (
+        "map_on_cyclic_list",
+        """
+fn one(x: list) -> int { return 1; }
+xs: list = [];
+xs.push(xs);
+say(map(xs, one));
+""",
+    ),
 ]
 
 @require_vm
@@ -805,6 +863,75 @@ wipe_it(h);
         )
     assert exc.value.code == "E2401"
     assert "empty() can only be called on lists" in exc.value.message
+
+
+@require_vm
+def test_native_object_union_rejects_wrong_hash():
+    from echo.errors import EchoTypeError
+    from echo.runtime.native import run_native_source
+
+    with pytest.raises(EchoTypeError) as exc:
+        run_native_source(
+            """
+fn f(h: { x: int } | { y: str }) {
+  say("accepted");
+}
+val: dynamic = { "z": 1 };
+f(val);
+""",
+            host=Host(require_std=True),
+        )
+    assert exc.value.code == "E2706"
+    assert "{ x: int } | { y: str }" in exc.value.message
+
+
+@require_vm
+def test_native_variadic_class_union_rejects_wrong_element():
+    from echo.errors import EchoTypeError
+    from echo.runtime.native import run_native_source
+
+    with pytest.raises(EchoTypeError) as exc:
+        run_native_source(
+            """
+class A { new { x: int; } }
+class B { new { y: int; } }
+fn take(items: A | B...) {
+  say("accepted");
+}
+val: dynamic = 123;
+take(val);
+""",
+            host=Host(require_std=True),
+        )
+    assert exc.value.code == "E2706"
+    assert "A | B" in exc.value.message
+
+
+@require_vm
+def test_native_for_rejects_non_integer_float_bounds():
+    from echo.errors import EchoRuntimeError, EchoTypeError
+    from echo.runtime.native import run_native_source
+
+    with pytest.raises((EchoRuntimeError, EchoTypeError)) as exc:
+        run_native_source(
+            "for i: int in 0.5...3.0 { say(i); }\n",
+            host=Host(require_std=True),
+        )
+    assert exc.value.code == "E2702"
+    assert "convertible to int" in exc.value.message
+
+
+@require_vm
+def test_native_for_rejects_float_step():
+    from echo.errors import EchoRuntimeError, EchoTypeError
+    from echo.runtime.native import run_native_source
+
+    with pytest.raises((EchoRuntimeError, EchoTypeError)) as exc:
+        run_native_source(
+            "for i: int in 0...5 by 0.5 { say(i); }\n",
+            host=Host(require_std=True),
+        )
+    assert exc.value.code == "E2702"
 
 
 @require_vm
