@@ -49,7 +49,14 @@
 
         <div class="playground-pane">
           <label for="output">Output</label>
-          <pre class="output" id="output"></pre>
+          <div class="output-stack">
+            <pre class="output" id="output"></pre>
+            <form class="playground-stdin" id="stdin-row" hidden>
+              <label class="sr-only" for="stdin">Program input</label>
+              <input id="stdin" type="text" autocomplete="off" spellcheck="false" placeholder="Type a line and press Enter">
+              <button type="submit">Send</button>
+            </form>
+          </div>
         </div>
       </div>
     </main>

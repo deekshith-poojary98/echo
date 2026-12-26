@@ -139,9 +139,12 @@
   var lineNumbers = document.getElementById("line-numbers");
   var output = document.getElementById("output");
   var status = document.getElementById("status");
+  var stdinRow = document.getElementById("stdin-row");
+  var stdinInput = document.getElementById("stdin");
   var worker = null;
   var ready = false;
   var runId = 0;
+  var waitingForInput = false;
 
   function decodeBase64Utf8(raw) {
     try {
@@ -227,6 +230,7 @@
     var idx = i >= 0 && i < EXAMPLES.length ? i : 0;
     select.value = String(idx);
     source.value = EXAMPLES[idx].source;
+    hideStdin();
     setOutput("Output appears here when you click Run.", false, true);
     paint();
     syncEditorSize();
@@ -265,6 +269,28 @@
     output.className = isErr ? "output err" : isMuted ? "output muted" : "output";
   }
 
+  function hideStdin() {
+    waitingForInput = false;
+    if (stdinRow) stdinRow.hidden = true;
+    if (stdinInput) stdinInput.value = "";
+  }
+
+  function showStdin() {
+    waitingForInput = true;
+    if (!stdinRow || !stdinInput) return;
+    stdinRow.hidden = false;
+    stdinInput.value = "";
+    stdinInput.focus();
+  }
+
+  function submitStdin() {
+    if (!waitingForInput || !worker) return;
+    var line = stdinInput ? stdinInput.value : "";
+    hideStdin();
+    worker.postMessage({ type: "stdin", id: runId, line: line });
+    setStatus("Running…");
+  }
+
   function startWorker() {
     if (worker) worker.terminate();
     ready = false;
@@ -285,12 +311,12 @@
         if (typeof data.output === "string" && data.output) {
           setOutput(data.output, false, false);
         }
-        var line = window.prompt("Input:");
-        worker.postMessage({ type: "stdin", id: data.id, line: line == null ? "" : line });
-        setStatus("Running…");
+        showStdin();
+        setStatus("Waiting for input…");
         return;
       }
       if (data.type === "result" && data.id === runId) {
+        hideStdin();
         var chunks = [];
         if (data.output) chunks.push(String(data.output).replace(/\s+$/, ""));
         if (data.error) chunks.push(data.error);
@@ -300,6 +326,7 @@
       }
       if (data.type === "failed") {
         if (data.id && data.id !== runId) return;
+        hideStdin();
         setOutput(data.message || "Playground failed.", true, false);
         setStatus("Failed.");
       }
@@ -320,10 +347,26 @@
       return;
     }
     runId += 1;
+    hideStdin();
     setStatus("Running…");
     setOutput("", false, false);
     worker.postMessage({ type: "run", id: runId, source: source.value });
   });
+
+  if (stdinRow) {
+    stdinRow.addEventListener("submit", function (event) {
+      event.preventDefault();
+      submitStdin();
+    });
+  }
+  if (stdinInput) {
+    stdinInput.addEventListener("keydown", function (event) {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        submitStdin();
+      }
+    });
+  }
 
   source.addEventListener("keydown", function (event) {
     if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {

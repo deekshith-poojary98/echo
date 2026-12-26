@@ -17,6 +17,15 @@ def test_playground_ui_includes_url_example():
     assert 'id: "urls"' in script or "id: 'urls'" in script
 
 
+def test_playground_asks_with_inline_input():
+    script = (REPO_ROOT / "docs" / "classic" / "playground.js").read_text(encoding="utf-8")
+    page = (REPO_ROOT / "docs" / "classic" / "playground.html").read_text(encoding="utf-8")
+    assert "window.prompt" not in script
+    assert 'id="stdin"' in page
+    assert 'id="stdin-row"' in page
+    assert "Waiting for input" in script
+
+
 def test_url_helpers_work_when_http_denied():
     result = run_echo(
         """
