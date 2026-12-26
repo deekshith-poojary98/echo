@@ -6,7 +6,23 @@ use pyo3::exceptions::{PyRuntimeError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyBytes, PyDict, PyFloat, PyInt, PyList, PyString, PyTuple};
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::rc::{Rc, Weak};
+
+/// Maps Echo heap objects to the Python objects they became (and back) so
+/// host calls keep nested identity and do not recurse forever on cycles.
+#[derive(Default)]
+struct Marshal {
+    echo_to_py: HashMap<(u8, u32), Py<PyAny>>,
+    py_to_echo: HashMap<usize, Value>,
+}
+
+impl Marshal {
+    fn clear(&mut self) {
+        self.echo_to_py.clear();
+        self.py_to_echo.clear();
+    }
+}
 
 /// One VM run shared with the Python objects (callbacks, instances) it hands out.
 struct Ctx {
@@ -16,6 +32,34 @@ struct Ctx {
     /// builtin that called it fails too; the outer driver reports this one.
     pending: RefCell<Option<VmError>>,
     echo_builtin: Option<Py<PyAny>>,
+    marshal: RefCell<Marshal>,
+    marshal_depth: RefCell<u32>,
+}
+
+/// Keep one marshal table for a host call and any Echo callbacks it makes.
+struct MarshalScope<'a> {
+    ctx: &'a Ctx,
+}
+
+impl<'a> MarshalScope<'a> {
+    fn enter(ctx: &'a Ctx) -> Self {
+        let mut depth = ctx.marshal_depth.borrow_mut();
+        if *depth == 0 {
+            ctx.marshal.borrow_mut().clear();
+        }
+        *depth += 1;
+        Self { ctx }
+    }
+}
+
+impl Drop for MarshalScope<'_> {
+    fn drop(&mut self) {
+        let mut depth = self.ctx.marshal_depth.borrow_mut();
+        *depth = depth.saturating_sub(1);
+        if *depth == 0 {
+            self.ctx.marshal.borrow_mut().clear();
+        }
+    }
 }
 
 /// An Echo function value passed to a host builtin (map, filter, order, ...).
@@ -207,6 +251,7 @@ fn call_host(
             }
         }
     }
+    let _scope = MarshalScope::enter(ctx);
     let py_args = PyList::empty(py);
     {
         let vm = ctx.vm.borrow();
@@ -232,35 +277,18 @@ fn call_host(
     };
 
     let mut vm = ctx.vm.borrow_mut();
-    // Mutating builtins change the Python copy of lists/hashes — write back.
+    // Mutating builtins change the Python copy of lists/hashes — write back
+    // into the original heap objects, keeping nested identities.
     if MUTATING_HOST.contains(&name) {
         if let Ok(obj) = py_args.get_item(0) {
             match args.first().copied() {
                 Some(Value::List(id)) => {
-                    if let Ok(list) = obj.cast::<PyList>() {
-                        let mut items = Vec::with_capacity(list.len());
-                        for item in list.iter() {
-                            items.push(
-                                py_to_value(&item, ctx, &mut vm)
-                                    .map_err(|e| fail(format!("host mutate writeback: {e}")))?,
-                            );
-                        }
-                        *vm.heap.list(id).borrow_mut() = items;
-                    }
+                    sync_list_from_py(&obj, id, ctx, &mut vm)
+                        .map_err(|e| fail(format!("host mutate writeback: {e}")))?;
                 }
                 Some(Value::Hash(id)) => {
-                    if let Ok(dict) = obj.cast::<PyDict>() {
-                        let mut pairs = Vec::with_capacity(dict.len());
-                        for (key_obj, val_obj) in dict.iter() {
-                            let Ok(key) = key_obj.cast::<PyString>() else {
-                                return Err(fail("host mutate writeback: hash key".into()));
-                            };
-                            let value = py_to_value(&val_obj, ctx, &mut vm)
-                                .map_err(|e| fail(format!("host mutate writeback: {e}")))?;
-                            pairs.push((key.to_string().into(), value));
-                        }
-                        *vm.heap.hash(id).borrow_mut() = pairs;
-                    }
+                    sync_hash_from_py(&obj, id, ctx, &mut vm)
+                        .map_err(|e| fail(format!("host mutate writeback: {e}")))?;
                 }
                 _ => {}
             }
@@ -287,6 +315,17 @@ fn value_to_py<'py>(
     vm: &Vm,
     value: Value,
 ) -> PyResult<Bound<'py, PyAny>> {
+    let mut marshal = ctx.marshal.borrow_mut();
+    value_to_py_cached(py, ctx, vm, value, &mut marshal)
+}
+
+fn value_to_py_cached<'py>(
+    py: Python<'py>,
+    ctx: &Rc<Ctx>,
+    vm: &Vm,
+    value: Value,
+    marshal: &mut Marshal,
+) -> PyResult<Bound<'py, PyAny>> {
     let heap = &vm.heap;
     match value {
         Value::Null => Ok(py.None().into_bound(py)),
@@ -296,18 +335,36 @@ fn value_to_py<'py>(
         Value::Float(f) => Ok(PyFloat::new(py, f).into_any()),
         Value::Str(id) => Ok(PyString::new(py, heap.str(id)).into_any()),
         Value::List(id) => {
-            let list = PyList::empty(py);
-            for item in heap.list(id).borrow().iter() {
-                list.append(value_to_py(py, ctx, vm, *item)?)?;
+            if let Some(existing) = marshal.echo_to_py.get(&(1, id)) {
+                return Ok(existing.bind(py).clone());
             }
-            Ok(list.into_any())
+            let list = PyList::empty(py);
+            let any = list.as_any().clone();
+            marshal.echo_to_py.insert((1, id), any.clone().unbind());
+            marshal
+                .py_to_echo
+                .insert(list.as_ptr() as usize, Value::List(id));
+            let items = heap.list(id).borrow().clone();
+            for item in items {
+                list.append(value_to_py_cached(py, ctx, vm, item, marshal)?)?;
+            }
+            Ok(any)
         }
         Value::Hash(id) => {
-            let dict = PyDict::new(py);
-            for (key, val) in heap.hash(id).borrow().iter() {
-                dict.set_item(key.as_ref(), value_to_py(py, ctx, vm, *val)?)?;
+            if let Some(existing) = marshal.echo_to_py.get(&(2, id)) {
+                return Ok(existing.bind(py).clone());
             }
-            Ok(dict.into_any())
+            let dict = PyDict::new(py);
+            let any = dict.as_any().clone();
+            marshal.echo_to_py.insert((2, id), any.clone().unbind());
+            marshal
+                .py_to_echo
+                .insert(dict.as_ptr() as usize, Value::Hash(id));
+            let pairs = heap.hash(id).borrow().clone();
+            for (key, val) in pairs {
+                dict.set_item(key.as_ref(), value_to_py_cached(py, ctx, vm, val, marshal)?)?;
+            }
+            Ok(any)
         }
         Value::Function(index) => {
             let (name, arity, required, variadic) = vm
@@ -345,6 +402,52 @@ fn echo_builtin<'py>(py: Python<'py>, ctx: &Ctx, name: &str) -> PyResult<Bound<'
 }
 
 fn py_to_value(obj: &Bound<'_, PyAny>, ctx: &Rc<Ctx>, vm: &mut Vm) -> PyResult<Value> {
+    let mut marshal = ctx.marshal.borrow_mut();
+    py_to_value_cached(obj, ctx, vm, &mut marshal)
+}
+
+fn sync_list_from_py(obj: &Bound<'_, PyAny>, id: u32, ctx: &Rc<Ctx>, vm: &mut Vm) -> PyResult<()> {
+    let Ok(list) = obj.cast::<PyList>() else {
+        return Ok(());
+    };
+    let mut marshal = ctx.marshal.borrow_mut();
+    let mut items = Vec::with_capacity(list.len());
+    for item in list.iter() {
+        items.push(py_to_value_cached(&item, ctx, vm, &mut marshal)?);
+    }
+    *vm.heap.list(id).borrow_mut() = items;
+    Ok(())
+}
+
+fn sync_hash_from_py(obj: &Bound<'_, PyAny>, id: u32, ctx: &Rc<Ctx>, vm: &mut Vm) -> PyResult<()> {
+    let Ok(dict) = obj.cast::<PyDict>() else {
+        return Ok(());
+    };
+    let mut marshal = ctx.marshal.borrow_mut();
+    let mut pairs = Vec::with_capacity(dict.len());
+    for (key_obj, val_obj) in dict.iter() {
+        let Ok(key) = key_obj.cast::<PyString>() else {
+            return Err(PyTypeError::new_err("host mutate writeback: hash key"));
+        };
+        pairs.push((
+            key.to_string().into(),
+            py_to_value_cached(&val_obj, ctx, vm, &mut marshal)?,
+        ));
+    }
+    *vm.heap.hash(id).borrow_mut() = pairs;
+    Ok(())
+}
+
+fn py_to_value_cached(
+    obj: &Bound<'_, PyAny>,
+    ctx: &Rc<Ctx>,
+    vm: &mut Vm,
+    marshal: &mut Marshal,
+) -> PyResult<Value> {
+    let ptr = obj.as_ptr() as usize;
+    if let Some(value) = marshal.py_to_echo.get(&ptr) {
+        return Ok(*value);
+    }
     if obj.is_none() {
         return Ok(Value::Null);
     }
@@ -364,30 +467,45 @@ fn py_to_value(obj: &Bound<'_, PyAny>, ctx: &Rc<Ctx>, vm: &mut Vm) -> PyResult<V
         return Ok(vm.heap.alloc_str(s.to_string()));
     }
     if let Ok(list) = obj.cast::<PyList>() {
-        let mut items = Vec::with_capacity(list.len());
-        for item in list.iter() {
-            items.push(py_to_value(&item, ctx, vm)?);
+        let value = vm.heap.alloc_list(Vec::new());
+        marshal.py_to_echo.insert(ptr, value);
+        if let Value::List(id) = value {
+            marshal.echo_to_py.insert((1, id), obj.clone().unbind());
+            let mut items = Vec::with_capacity(list.len());
+            for item in list.iter() {
+                items.push(py_to_value_cached(&item, ctx, vm, marshal)?);
+            }
+            *vm.heap.list(id).borrow_mut() = items;
         }
-        return Ok(vm.heap.alloc_list(items));
+        return Ok(value);
     }
     if let Ok(tuple) = obj.cast::<PyTuple>() {
         let mut items = Vec::with_capacity(tuple.len());
         for item in tuple.iter() {
-            items.push(py_to_value(&item, ctx, vm)?);
+            items.push(py_to_value_cached(&item, ctx, vm, marshal)?);
         }
         return Ok(vm.heap.alloc_list(items));
     }
     if let Ok(dict) = obj.cast::<PyDict>() {
-        let mut pairs = Vec::with_capacity(dict.len());
-        for (key_obj, val_obj) in dict.iter() {
-            let Ok(key) = key_obj.cast::<PyString>() else {
-                return Err(PyTypeError::new_err(
-                    "hash keys marshalled to Python must be strings",
+        let value = vm.heap.alloc_hash(Vec::new());
+        marshal.py_to_echo.insert(ptr, value);
+        if let Value::Hash(id) = value {
+            marshal.echo_to_py.insert((2, id), obj.clone().unbind());
+            let mut pairs = Vec::with_capacity(dict.len());
+            for (key_obj, val_obj) in dict.iter() {
+                let Ok(key) = key_obj.cast::<PyString>() else {
+                    return Err(PyTypeError::new_err(
+                        "hash keys marshalled to Python must be strings",
+                    ));
+                };
+                pairs.push((
+                    key.to_string().into(),
+                    py_to_value_cached(&val_obj, ctx, vm, marshal)?,
                 ));
-            };
-            pairs.push((key.to_string().into(), py_to_value(&val_obj, ctx, vm)?));
+            }
+            *vm.heap.hash(id).borrow_mut() = pairs;
         }
-        return Ok(vm.heap.alloc_hash(pairs));
+        return Ok(value);
     }
     let same_run = |other: &Weak<Ctx>| other.upgrade().is_some_and(|c| Rc::ptr_eq(&c, ctx));
     if let Ok(function) = obj.cast::<NativeFunction>() {
@@ -455,6 +573,8 @@ fn execute(
         host: host_call.map(Bound::unbind),
         pending: RefCell::new(None),
         echo_builtin,
+        marshal: RefCell::new(Marshal::default()),
+        marshal_depth: RefCell::new(0),
     });
     let (base, mark) = {
         let mut vm = ctx.vm.borrow_mut();

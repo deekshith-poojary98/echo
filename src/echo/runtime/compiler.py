@@ -447,9 +447,22 @@ class BytecodeCompiler:
                     return "str"
         return None
 
+    def _union_members(self, type_ann: TypeAnnotation) -> list[TypeAnnotation]:
+        if isinstance(type_ann, UnionType):
+            members: list[TypeAnnotation] = []
+            for member in type_ann.members:
+                members.extend(self._union_members(member))
+            return members
+        return [type_ann]
+
+    def _has_object_type(self, type_ann: TypeAnnotation | None) -> bool:
+        if type_ann is None:
+            return False
+        return any(isinstance(member, ObjectType) for member in self._union_members(type_ann))
+
     def _proven(self, type_ann: TypeAnnotation | None, static: str | None) -> bool:
         """True when a value of static type `static` needs no runtime check against `type_ann`."""
-        if isinstance(type_ann, ObjectType):
+        if isinstance(type_ann, ObjectType) or self._has_object_type(type_ann):
             return False
         found = self._type_mask(type_ann)
         if found is not None and len(found[1]) > 1:
@@ -503,6 +516,9 @@ class BytecodeCompiler:
         slot: int | None = None,
     ) -> None:
         """Check the top of the stack (or local `slot`); `{}` in message gets the actual type."""
+        if isinstance(type_ann, UnionType) and self._has_object_type(type_ann):
+            self._emit_union_with_shapes(self._union_members(type_ann), message, line, slot=slot)
+            return
         if isinstance(type_ann, ObjectType):
             self._emit_object_shape_check(type_ann, message, line, slot=slot)
             return
@@ -648,6 +664,181 @@ class BytecodeCompiler:
             ok_pos = self.chunk.current()
             self.chunk.patch_i32(jump_ok + 1, ok_pos - (jump_ok + 5))
 
+    def _simple_type_names(self, type_ann: TypeAnnotation) -> list[str]:
+        found = self._type_mask(type_ann)
+        if found is None:
+            return []
+        mask, classes = found
+        return [*self._mask_type_names(mask), *classes]
+
+    def _emit_try_type_names(self, names: list[str], line: int) -> None:
+        """Replace the value on the stack with whether `type()` is one of `names`."""
+        if not names:
+            self.chunk.emit(Op.POP, line)
+            self.chunk.emit(Op.LOAD_CONST, line)
+            self.chunk.emit_u32(self.chunk.add_const(False))
+            return
+        self.chunk.emit(Op.HOST_CALL, line)
+        self.chunk.emit_u16(1)
+        self.chunk.emit_u32(self.chunk.add_const("type"))
+        if len(names) == 1:
+            self.chunk.emit(Op.LOAD_CONST, line)
+            self.chunk.emit_u32(self.chunk.add_const(names[0]))
+            self.chunk.emit(Op.EQ, line)
+            return
+        match_jumps: list[int] = []
+        for name in names[:-1]:
+            self.chunk.emit(Op.DUP, line)
+            self.chunk.emit(Op.LOAD_CONST, line)
+            self.chunk.emit_u32(self.chunk.add_const(name))
+            self.chunk.emit(Op.EQ, line)
+            jump = self.chunk.current()
+            self.chunk.emit(Op.JUMP_IF_TRUE, line)
+            self.chunk.emit_i32(0)
+            match_jumps.append(jump)
+        self.chunk.emit(Op.LOAD_CONST, line)
+        self.chunk.emit_u32(self.chunk.add_const(names[-1]))
+        self.chunk.emit(Op.EQ, line)
+        jump_done = self.chunk.current()
+        self.chunk.emit(Op.JUMP, line)
+        self.chunk.emit_i32(0)
+        success = self.chunk.current()
+        for jump in match_jumps:
+            self.chunk.patch_i32(jump + 1, success - (jump + 5))
+        self.chunk.emit(Op.POP, line)
+        self.chunk.emit(Op.LOAD_CONST, line)
+        self.chunk.emit_u32(self.chunk.add_const(True))
+        done = self.chunk.current()
+        self.chunk.patch_i32(jump_done + 1, done - (jump_done + 5))
+
+    def _emit_try_matches(self, type_ann: TypeAnnotation | None, line: int) -> None:
+        """Replace the value on the stack with whether it matches `type_ann`."""
+        if type_ann is None:
+            self.chunk.emit(Op.POP, line)
+            self.chunk.emit(Op.LOAD_CONST, line)
+            self.chunk.emit_u32(self.chunk.add_const(True))
+            return
+        if isinstance(type_ann, ObjectType):
+            self._emit_try_object_shape(type_ann, line)
+            return
+        if isinstance(type_ann, UnionType):
+            members = self._union_members(type_ann)
+            match_jumps: list[int] = []
+            for index, member in enumerate(members):
+                last = index == len(members) - 1
+                if not last:
+                    self.chunk.emit(Op.DUP, line)
+                self._emit_try_matches(member, line)
+                if not last:
+                    jump = self.chunk.current()
+                    self.chunk.emit(Op.JUMP_IF_TRUE, line)
+                    self.chunk.emit_i32(0)
+                    match_jumps.append(jump)
+            jump_done = self.chunk.current()
+            self.chunk.emit(Op.JUMP, line)
+            self.chunk.emit_i32(0)
+            success = self.chunk.current()
+            for jump in match_jumps:
+                self.chunk.patch_i32(jump + 1, success - (jump + 5))
+            self.chunk.emit(Op.POP, line)
+            self.chunk.emit(Op.LOAD_CONST, line)
+            self.chunk.emit_u32(self.chunk.add_const(True))
+            done = self.chunk.current()
+            self.chunk.patch_i32(jump_done + 1, done - (jump_done + 5))
+            return
+        names = self._simple_type_names(type_ann)
+        if not names:
+            self.chunk.emit(Op.POP, line)
+            self.chunk.emit(Op.LOAD_CONST, line)
+            self.chunk.emit_u32(self.chunk.add_const(True))
+            return
+        self._emit_try_type_names(names, line)
+
+    def _emit_try_object_shape(self, type_ann: ObjectType, line: int) -> None:
+        """Replace the value on the stack with whether it matches this object type."""
+        fail_jumps: list[int] = []
+        self.chunk.emit(Op.DUP, line)
+        self._emit_try_type_names(["hash"], line)
+        jump = self.chunk.current()
+        self.chunk.emit(Op.JUMP_IF_FALSE, line)
+        self.chunk.emit_i32(0)
+        fail_jumps.append(jump)
+        for field_name, field_type in type_ann.fields.items():
+            self.chunk.emit(Op.DUP, line)
+            self.chunk.emit(Op.LOAD_CONST, line)
+            self.chunk.emit_u32(self.chunk.add_const(field_name))
+            self.chunk.emit(Op.HOST_CALL, line)
+            self.chunk.emit_u16(2)
+            self.chunk.emit_u32(self.chunk.add_const("has"))
+            jump = self.chunk.current()
+            self.chunk.emit(Op.JUMP_IF_FALSE, line)
+            self.chunk.emit_i32(0)
+            fail_jumps.append(jump)
+            self.chunk.emit(Op.DUP, line)
+            self.chunk.emit(Op.GET_KEY, line)
+            self.chunk.emit_u32(self.chunk.add_const(field_name))
+            self._emit_try_matches(field_type, line)
+            jump = self.chunk.current()
+            self.chunk.emit(Op.JUMP_IF_FALSE, line)
+            self.chunk.emit_i32(0)
+            fail_jumps.append(jump)
+        if type_ann.exact:
+            self.chunk.emit(Op.DUP, line)
+            self.chunk.emit(Op.LEN, line)
+            self.chunk.emit(Op.LOAD_CONST, line)
+            self.chunk.emit_u32(self.chunk.add_const(len(type_ann.fields)))
+            self.chunk.emit(Op.EQ, line)
+            jump = self.chunk.current()
+            self.chunk.emit(Op.JUMP_IF_FALSE, line)
+            self.chunk.emit_i32(0)
+            fail_jumps.append(jump)
+        self.chunk.emit(Op.POP, line)
+        self.chunk.emit(Op.LOAD_CONST, line)
+        self.chunk.emit_u32(self.chunk.add_const(True))
+        jump_end = self.chunk.current()
+        self.chunk.emit(Op.JUMP, line)
+        self.chunk.emit_i32(0)
+        fail_pos = self.chunk.current()
+        for jump in fail_jumps:
+            self.chunk.patch_i32(jump + 1, fail_pos - (jump + 5))
+        self.chunk.emit(Op.POP, line)
+        self.chunk.emit(Op.LOAD_CONST, line)
+        self.chunk.emit_u32(self.chunk.add_const(False))
+        end = self.chunk.current()
+        self.chunk.patch_i32(jump_end + 1, end - (jump_end + 5))
+
+    def _emit_union_with_shapes(
+        self,
+        members: list[TypeAnnotation],
+        message: str,
+        line: int,
+        slot: int | None,
+    ) -> None:
+        """Succeed if the value matches any union member, including object shapes."""
+        match_jumps: list[int] = []
+        for member in members:
+            if slot is not None:
+                self.chunk.emit(Op.LOAD_LOCAL, line)
+                self.chunk.emit_u16(slot)
+            else:
+                self.chunk.emit(Op.DUP, line)
+            self._emit_try_matches(member, line)
+            jump = self.chunk.current()
+            self.chunk.emit(Op.JUMP_IF_TRUE, line)
+            self.chunk.emit_i32(0)
+            match_jumps.append(jump)
+        if slot is None:
+            self.chunk.emit(Op.CHECK_TYPE, line)
+        else:
+            self.chunk.emit(Op.CHECK_LOCAL, line)
+            self.chunk.emit_u16(slot)
+        self.chunk.emit_u8(0)
+        self.chunk.emit_u32(NO_CONST)
+        self.chunk.emit_u32(self.chunk.add_const(message))
+        ok = self.chunk.current()
+        for jump in match_jumps:
+            self.chunk.patch_i32(jump + 1, ok - (jump + 5))
+
     def _emit_return_check(self, line: int) -> None:
         type_ann = self._return_type
         if type_ann is None:
@@ -716,7 +907,7 @@ class BytecodeCompiler:
         line: int,
     ) -> None:
         """Type-check every element of the list in local `slot`."""
-        if self._type_operands(type_ann) is None:
+        if type_ann is None:
             return
         index_slot = self._local(locals_map, f"#each{len(locals_map)}")
         self.chunk.emit(Op.LOAD_CONST, line)
@@ -1571,6 +1762,12 @@ class BytecodeCompiler:
             type_name = self._switch_type_pattern_name(pattern.type, pattern.location)
             self.chunk.emit(Op.LOAD_LOCAL, line)
             self.chunk.emit_u16(disc_slot)
+            if type_name == "void":
+                # type(null) is "dynamic"; Python `void` matches only null.
+                self.chunk.emit(Op.LOAD_CONST, line)
+                self.chunk.emit_u32(self.chunk.add_const(None))
+                self.chunk.emit(Op.EQ, line)
+                return
             builtin_idx = self.chunk.add_const("type")
             self.chunk.emit(Op.HOST_CALL, line)
             self.chunk.emit_u16(1)
@@ -1759,6 +1956,33 @@ class BytecodeCompiler:
         finally:
             self._unbind_loop_var(locals_map, statement.var, saved_var)
 
+    def _emit_int_loop_bound(self, slot: int, line: int) -> None:
+        """Abort E2702 unless local `slot` is an integer-valued number; store it as int."""
+        message = "[E2702] for-loop bounds must be convertible to int"
+        self._emit_type_name_alternatives(["int", "float"], message, line, slot=slot)
+        self.chunk.emit(Op.LOAD_LOCAL, line)
+        self.chunk.emit_u16(slot)
+        self.chunk.emit(Op.DUP, line)
+        self.chunk.emit(Op.HOST_CALL, line)
+        self.chunk.emit_u16(1)
+        self.chunk.emit_u32(self.chunk.add_const("asInt"))
+        self.chunk.emit(Op.EQ, line)
+        jump_ok = self.chunk.current()
+        self.chunk.emit(Op.JUMP_IF_TRUE, line)
+        self.chunk.emit_i32(0)
+        self.chunk.emit(Op.LOAD_CONST, line)
+        self.chunk.emit_u32(self.chunk.add_const(message))
+        self.chunk.emit(Op.ABORT, line)
+        ok_pos = self.chunk.current()
+        self.chunk.patch_i32(jump_ok + 1, ok_pos - (jump_ok + 5))
+        self.chunk.emit(Op.LOAD_LOCAL, line)
+        self.chunk.emit_u16(slot)
+        self.chunk.emit(Op.HOST_CALL, line)
+        self.chunk.emit_u16(1)
+        self.chunk.emit_u32(self.chunk.add_const("asInt"))
+        self.chunk.emit(Op.STORE_LOCAL, line)
+        self.chunk.emit_u16(slot)
+
     def _compile_for(self, statement: ForStatement, locals_map: dict[str, int]) -> None:
         """Numeric for: cache bounds, abort on by 0, compare using step sign."""
         line = _pos(statement)
@@ -1769,12 +1993,15 @@ class BytecodeCompiler:
             self._compile_expression(statement.start, locals_map)
             self.chunk.emit(Op.STORE_LOCAL, line)
             self.chunk.emit_u16(slot)
+            self._emit_int_loop_bound(slot, line)
             self._compile_expression(statement.end, locals_map)
             self.chunk.emit(Op.STORE_LOCAL, line)
             self.chunk.emit_u16(end_slot)
+            self._emit_int_loop_bound(end_slot, line)
             self._compile_expression(statement.step, locals_map)
             self.chunk.emit(Op.STORE_LOCAL, line)
             self.chunk.emit_u16(step_slot)
+            self._emit_int_loop_bound(step_slot, line)
 
             zero = self.chunk.add_const(0)
             self.chunk.emit(Op.LOAD_LOCAL, line)

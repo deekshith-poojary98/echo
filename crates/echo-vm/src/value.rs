@@ -1,5 +1,5 @@
 use num_bigint::BigInt;
-use num_traits::{Signed, ToPrimitive, Zero};
+use num_traits::{FromPrimitive, Signed, ToPrimitive, Zero};
 use std::cell::RefCell;
 use std::collections::HashSet;
 use std::fmt;
@@ -727,6 +727,16 @@ pub enum OrderingLike {
     Unordered,
 }
 
+impl OrderingLike {
+    fn reverse(self) -> Self {
+        match self {
+            OrderingLike::Less => OrderingLike::Greater,
+            OrderingLike::Greater => OrderingLike::Less,
+            other => other,
+        }
+    }
+}
+
 fn cmp_numbers(a: Value, b: Value, heap: &Heap) -> OrderingLike {
     if let Some((x, y)) = big_pair(a, b, heap) {
         return match x.cmp(&y) {
@@ -735,20 +745,67 @@ fn cmp_numbers(a: Value, b: Value, heap: &Heap) -> OrderingLike {
             std::cmp::Ordering::Greater => OrderingLike::Greater,
         };
     }
-    let as_f64 = |v: Value| match v {
-        Value::Int(i) => i as f64,
-        Value::BigInt(id) => {
-            let big = heap.bigint(id);
-            big.to_f64().unwrap_or(if big.is_negative() {
-                f64::NEG_INFINITY
-            } else {
-                f64::INFINITY
-            })
+    match (a, b) {
+        (Value::Float(f), other) if is_int(other) => {
+            cmp_int_float(&heap.int_value(other).expect("int"), f).reverse()
         }
-        Value::Float(f) => f,
-        _ => f64::NAN,
+        (other, Value::Float(f)) if is_int(other) => {
+            cmp_int_float(&heap.int_value(other).expect("int"), f)
+        }
+        _ => {
+            let as_f64 = |v: Value| match v {
+                Value::Int(i) => i as f64,
+                Value::BigInt(id) => {
+                    let big = heap.bigint(id);
+                    big.to_f64().unwrap_or(if big.is_negative() {
+                        f64::NEG_INFINITY
+                    } else {
+                        f64::INFINITY
+                    })
+                }
+                Value::Float(f) => f,
+                _ => f64::NAN,
+            };
+            cmp_f64(as_f64(a), as_f64(b))
+        }
+    }
+}
+
+/// Exact int-vs-float compare. Casting the int to `f64` collapses values
+/// above 2^53, so `9007199254740993 == 9007199254740992.0` would be true.
+fn cmp_int_float(i: &BigInt, f: f64) -> OrderingLike {
+    if f.is_nan() {
+        return OrderingLike::Unordered;
+    }
+    if f == f64::INFINITY {
+        return OrderingLike::Less;
+    }
+    if f == f64::NEG_INFINITY {
+        return OrderingLike::Greater;
+    }
+    let truncated = match BigInt::from_f64(f.trunc()) {
+        Some(n) => n,
+        None => {
+            return if f > 0.0 {
+                OrderingLike::Less
+            } else {
+                OrderingLike::Greater
+            };
+        }
     };
-    cmp_f64(as_f64(a), as_f64(b))
+    match i.cmp(&truncated) {
+        std::cmp::Ordering::Less => OrderingLike::Less,
+        std::cmp::Ordering::Greater => OrderingLike::Greater,
+        std::cmp::Ordering::Equal => {
+            if f.fract() == 0.0 {
+                OrderingLike::Equal
+            } else if f > 0.0 {
+                OrderingLike::Less
+            } else {
+                OrderingLike::Greater
+            }
+        }
+    }
 }
 
 pub fn compare(a: Value, b: Value, heap: &Heap) -> Result<OrderingLike, String> {
@@ -900,6 +957,25 @@ mod tests {
         assert!(matches!(r, Value::Float(x) if x == 1.0));
         let r = modulo(Value::Int(-7), Value::Int(3), &mut heap).unwrap();
         assert!(matches!(r, Value::Int(-1)));
+    }
+
+    #[test]
+    fn mixed_int_float_compare_is_exact() {
+        let heap = Heap::default();
+        let big = Value::Int(9007199254740993);
+        let f = Value::Float(9007199254740992.0);
+        assert_eq!(equals(big, f, &heap), Ok(false));
+        assert_eq!(compare(big, f, &heap).unwrap(), OrderingLike::Greater);
+        assert_eq!(compare(f, big, &heap).unwrap(), OrderingLike::Less);
+        assert_eq!(equals(Value::Int(3), Value::Float(3.0), &heap), Ok(true));
+        assert_eq!(
+            compare(Value::Int(1), Value::Float(1.5), &heap).unwrap(),
+            OrderingLike::Less
+        );
+        assert_eq!(
+            compare(Value::Int(-1), Value::Float(-1.5), &heap).unwrap(),
+            OrderingLike::Greater
+        );
     }
 
     #[test]
