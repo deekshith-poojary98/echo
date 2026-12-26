@@ -2,6 +2,7 @@ from pathlib import Path
 
 from helpers import assert_no_python_leak, run_echo
 from echo.runtime.host import Host
+from echo.runtime import interpreter as interpreter_mod
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -37,3 +38,14 @@ def test_http_get_denied_under_playground_flags():
     assert result.exit_code == 1
     assert_no_python_leak(result)
     assert "E2801" in result.output
+
+
+def test_interpreter_runs_when_threads_cannot_start(monkeypatch):
+    def boom(self):
+        raise RuntimeError("can't start new thread")
+
+    monkeypatch.setattr(interpreter_mod.threading.Thread, "start", boom)
+    result = run_echo('say("Hello, Echo!");\n')
+    assert result.exit_code == 0, result.output
+    assert result.lines == ["Hello, Echo!"]
+    assert_no_python_leak(result)

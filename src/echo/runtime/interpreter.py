@@ -264,7 +264,17 @@ class Interpreter:
             self._execute_body(program, env)
             return
         worker = threading.Thread(target=target, name="echo-interpreter")
-        worker.start()
+        try:
+            worker.start()
+        except RuntimeError:
+            # Pyodide and other hosts without threads raise here
+            # ("can't start new thread"). Run on the current thread.
+            try:
+                threading.stack_size(0)
+            except (ValueError, RuntimeError):
+                pass
+            self._execute_body(program, env)
+            return
         worker.join()
         try:
             threading.stack_size(0)
