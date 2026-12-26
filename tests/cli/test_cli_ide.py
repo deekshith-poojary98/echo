@@ -155,3 +155,112 @@ def test_is_inside_follows_real_paths(tmp_path):
     (tmp_path / "sub").mkdir()
     assert is_inside(tmp_path / "sub" / "x.echo", tmp_path)
     assert not is_inside(tmp_path.parent / "other.echo", tmp_path)
+
+
+def test_read_openable_text_rejects_fifo_without_hanging(tmp_path):
+    import os
+    from concurrent.futures import ThreadPoolExecutor
+
+    import pytest
+
+    from echo.ide.files import read_openable_text, write_openable_text
+
+    if not hasattr(os, "mkfifo"):
+        pytest.skip("FIFOs are not available on this platform")
+    os.mkfifo(tmp_path / "pipe")
+
+    def open_fifo():
+        return read_openable_text(tmp_path / "pipe")
+
+    def save_fifo():
+        write_openable_text(tmp_path / "pipe", "hello")
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        with pytest.raises(OSError, match="regular file"):
+            pool.submit(open_fifo).result(timeout=2)
+        with pytest.raises(OSError, match="regular file"):
+            pool.submit(save_fifo).result(timeout=2)
+
+
+def test_read_openable_text_rejects_directory(tmp_path):
+    import pytest
+
+    from echo.ide.files import read_openable_text, write_openable_text
+
+    folder = tmp_path / "dir"
+    folder.mkdir()
+    with pytest.raises(OSError, match="regular file"):
+        read_openable_text(folder)
+    with pytest.raises(OSError, match="regular file"):
+        write_openable_text(folder, "nope")
+
+
+def test_read_openable_text_reads_regular_file(tmp_path):
+    from echo.ide.files import read_openable_text, write_openable_text
+
+    path = tmp_path / "app.echo"
+    write_openable_text(path, 'say("hi");\n')
+    assert read_openable_text(path) == 'say("hi");\n'
+
+
+def test_read_openable_text_rejects_dev_zero_without_hanging():
+    import os
+    from concurrent.futures import ThreadPoolExecutor
+    from pathlib import Path
+
+    import pytest
+
+    from echo.ide.files import read_openable_text
+
+    if not os.path.exists("/dev/zero"):
+        pytest.skip("/dev/zero is not available")
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        with pytest.raises(OSError, match="regular file"):
+            pool.submit(read_openable_text, Path("/dev/zero")).result(timeout=2)
+
+
+def test_kill_process_tree_reaps_grandchildren():
+    import os
+    import subprocess
+    import sys
+    import time
+    from pathlib import Path
+
+    import pytest
+
+    from echo.ide.process import kill_process_tree, popen_kwargs
+
+    if not Path("/proc").is_dir():
+        pytest.skip("Linux /proc required to observe grandchild PIDs")
+
+    proc = subprocess.Popen(
+        [
+            sys.executable,
+            "-c",
+            "import subprocess, sys; subprocess.run(['sleep', '30']); sys.exit(0)",
+        ],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        **popen_kwargs(),
+    )
+    children: list[int] = []
+    deadline = time.time() + 2
+    while time.time() < deadline and not children:
+        for pid in os.listdir("/proc"):
+            if not pid.isdigit():
+                continue
+            try:
+                ppid = int(Path(f"/proc/{pid}/stat").read_text().split()[3])
+            except (OSError, IndexError, ValueError):
+                continue
+            if ppid == proc.pid:
+                children.append(int(pid))
+        if not children:
+            time.sleep(0.05)
+    assert children, "expected the child to spawn sleep"
+    kill_process_tree(proc)
+    time.sleep(0.3)
+    assert proc.poll() is not None
+    still = [pid for pid in children if Path(f"/proc/{pid}").exists()]
+    assert still == []

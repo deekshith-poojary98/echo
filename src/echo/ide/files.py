@@ -60,3 +60,32 @@ def is_inside(path: Path, folder: Path) -> bool:
     except (ValueError, OSError):
         return False
     return True
+
+
+def is_regular_file(path: Path) -> bool:
+    """True for a regular file (or a symlink to one).
+
+    FIFOs, devices, sockets, and directories are not regular files.
+    ``Path.read_text()`` / ``write_text()`` on a FIFO blocks the Tk thread
+    until a peer appears; ``/dev/zero`` never EOF and would OOM the IDE.
+    """
+    try:
+        return path.is_file()
+    except OSError:
+        return False
+
+
+def read_openable_text(path: Path, *, max_bytes: int = MAX_OPEN_BYTES) -> str:
+    """Read UTF-8 text from a regular file, or raise ``OSError`` / ``UnicodeDecodeError``."""
+    if path.exists() and not is_regular_file(path):
+        raise OSError(f"{path.name} is not a regular file.")
+    if path.stat().st_size > max_bytes:
+        raise OSError(f"{path.name} is larger than {max_bytes // (1024 * 1024)} MB.")
+    return path.read_text(encoding="utf-8")
+
+
+def write_openable_text(path: Path, text: str) -> None:
+    """Write UTF-8 text to a regular file, refusing FIFOs and devices."""
+    if path.exists() and not is_regular_file(path):
+        raise OSError(f"{path.name} is not a regular file.")
+    path.write_text(text, encoding="utf-8")

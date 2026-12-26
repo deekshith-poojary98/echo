@@ -635,7 +635,7 @@ fn equals_rec(
         (Value::Null, Value::Null) => Ok(true),
         (Value::Bool(x), Value::Bool(y)) => Ok(x == y),
         (Value::Int(x), Value::Int(y)) => Ok(x == y),
-        (Value::Float(x), Value::Float(y)) => Ok(x == y),
+        (Value::Float(x), Value::Float(y)) => Ok(x == y || (x.is_nan() && y.is_nan())),
         _ if is_int(a) && is_int(b) => {
             let (x, y) = big_pair(a, b, heap).unwrap();
             Ok(x == y)
@@ -724,6 +724,7 @@ pub enum OrderingLike {
     Less,
     Equal,
     Greater,
+    Unordered,
 }
 
 fn cmp_numbers(a: Value, b: Value, heap: &Heap) -> OrderingLike {
@@ -782,8 +783,10 @@ fn cmp_f64(a: f64, b: f64) -> OrderingLike {
         OrderingLike::Less
     } else if a > b {
         OrderingLike::Greater
-    } else {
+    } else if a == b {
         OrderingLike::Equal
+    } else {
+        OrderingLike::Unordered
     }
 }
 
@@ -897,6 +900,29 @@ mod tests {
         assert!(matches!(r, Value::Float(x) if x == 1.0));
         let r = modulo(Value::Int(-7), Value::Int(3), &mut heap).unwrap();
         assert!(matches!(r, Value::Int(-1)));
+    }
+
+    #[test]
+    fn nan_is_unordered_but_equals_nan() {
+        let mut heap = Heap::default();
+        let nan = modulo(Value::Float(f64::INFINITY), Value::Float(1.0), &mut heap).unwrap();
+        let Value::Float(n) = nan else {
+            panic!("nan");
+        };
+        assert!(n.is_nan());
+        assert_eq!(equals(nan, nan, &heap), Ok(true));
+        assert_eq!(
+            compare(nan, Value::Float(0.0), &heap).unwrap(),
+            OrderingLike::Unordered
+        );
+        assert_eq!(
+            compare(Value::Float(0.0), nan, &heap).unwrap(),
+            OrderingLike::Unordered
+        );
+        assert_eq!(
+            compare(Value::Float(1.0), Value::Float(2.0), &heap).unwrap(),
+            OrderingLike::Less
+        );
     }
 
     #[test]

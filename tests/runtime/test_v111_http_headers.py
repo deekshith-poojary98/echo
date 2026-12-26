@@ -164,3 +164,56 @@ def test_http_ok_bad_type():
     assert result.exit_code == 1
     assert_no_python_leak(result)
     assert "E2852" in result.output
+
+
+def test_http_header_value_with_nul_is_echo_error_not_sent(monkeypatch):
+    def fake_open(request, timeout=30.0):
+        raise AssertionError("must not send a request with a NUL header")
+
+    monkeypatch.setattr("echo.core.httputil.urlopen", fake_open)
+    result = run_echo(
+        """
+headers: hash = {};
+headers["X-A"] = parseJson("\\"a\\\\u0000b\\"");
+httpGet("https://example.com/", headers);
+"""
+    )
+    assert result.exit_code == 1
+    assert_no_python_leak(result)
+    assert "E2852" in result.output
+    assert "NUL" in result.output
+
+
+def test_http_header_value_with_crlf_is_echo_error_not_sent(monkeypatch):
+    def fake_open(request, timeout=30.0):
+        raise AssertionError("must not send a request with a CR/LF header")
+
+    monkeypatch.setattr("echo.core.httputil.urlopen", fake_open)
+    result = run_echo(
+        """
+headers: hash = {};
+headers["X-A"] = parseJson("\\"b\\\\r\\\\nX-Injected: 1\\"");
+httpGet("https://example.com/", headers);
+"""
+    )
+    assert result.exit_code == 1
+    assert_no_python_leak(result)
+    assert "E2852" in result.output
+    assert "CR" in result.output or "LF" in result.output
+
+
+def test_http_header_name_with_crlf_is_echo_error_not_sent(monkeypatch):
+    def fake_open(request, timeout=30.0):
+        raise AssertionError("must not send a request with a CR/LF header name")
+
+    monkeypatch.setattr("echo.core.httputil.urlopen", fake_open)
+    result = run_echo(
+        """
+headers: hash = {};
+headers[parseJson("\\"X-A\\\\r\\\\nX-B\\"")] = "1";
+httpGet("https://example.com/", headers);
+"""
+    )
+    assert result.exit_code == 1
+    assert_no_python_leak(result)
+    assert "E2852" in result.output

@@ -25,6 +25,18 @@ def _require_utf8_text(value: str, method: str, what: str, location: SourceLocat
     return value
 
 
+def _reject_header_injection(value: str, method: str, what: str, location: SourceLocation | None) -> None:
+    # CR/LF split the HTTP request (header injection). NUL truncates in C
+    # stacks. http.client rejects some CR/LF cases later as ValueError
+    # "Invalid header value" (surfaced as "invalid url"); NUL was sent.
+    if any(ch in value for ch in "\r\n\x00"):
+        raise EchoRuntimeError(
+            f"{method}() {what} must not contain CR, LF, or NUL characters",
+            location,
+            code="E2852",
+        )
+
+
 def _require_url(value: object, method: str, location: SourceLocation | None) -> str:
     if not isinstance(value, str):
         raise EchoTypeError(f"{method}() url must be a string", location, code="E2852")
@@ -57,6 +69,8 @@ def _require_headers(value: object, method: str, location: SourceLocation | None
             raise EchoTypeError(f"{method}() header values must be strings", location, code="E2852")
         name = _require_utf8_text(key, method, "header names", location)
         text = _require_utf8_text(item, method, "header values", location)
+        _reject_header_injection(name, method, "header names", location)
+        _reject_header_injection(text, method, "header values", location)
         headers[name] = text
     return headers
 

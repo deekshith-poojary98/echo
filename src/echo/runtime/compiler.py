@@ -277,6 +277,9 @@ class BytecodeCompiler:
         self._local_types: dict[str, TypeAnnotation] = {}
         self._in_function = False
         self._function_name = ""
+        self._return_type: TypeAnnotation | None = None
+        # Nested if/while/switch/for bodies: names declared here shadow outer slots.
+        self._block_scopes: list[dict[str, tuple]] = []
         # Unique suffix for compiler temps. Line numbers collide when two
         # loops share a source line (`for i ... { for j ... }`).
         self._temp_id = 0
@@ -349,8 +352,9 @@ class BytecodeCompiler:
             self.chunk.emit(Op.SET_GLOBAL, line)
             self.chunk.emit_u32(self.chunk.add_const(self._global_key(name)))
             return
+        slot = self._declare_name(name, locals_map) if declare else self._local(locals_map, name)
         self.chunk.emit(Op.STORE_LOCAL, line)
-        self.chunk.emit_u16(self._local(locals_map, name))
+        self.chunk.emit_u16(slot)
 
     def _record_var_type(self, name: str, var_type: TypeAnnotation | None, locals_map: dict[str, int]) -> None:
         if var_type is None:
@@ -445,11 +449,15 @@ class BytecodeCompiler:
 
     def _proven(self, type_ann: TypeAnnotation | None, static: str | None) -> bool:
         """True when a value of static type `static` needs no runtime check against `type_ann`."""
+        if isinstance(type_ann, ObjectType):
+            return False
+        found = self._type_mask(type_ann)
+        if found is not None and len(found[1]) > 1:
+            return False
         if self._type_operands(type_ann) is None:
             return True
         if static is None:
             return False
-        found = self._type_mask(type_ann)
         assert found is not None
         return bool(static in _TYPE_BITS and found[0] & _TYPE_BITS[static]) or static in found[1]
 
@@ -495,6 +503,13 @@ class BytecodeCompiler:
         slot: int | None = None,
     ) -> None:
         """Check the top of the stack (or local `slot`); `{}` in message gets the actual type."""
+        if isinstance(type_ann, ObjectType):
+            self._emit_object_shape_check(type_ann, message, line, slot=slot)
+            return
+        found = self._type_mask(type_ann)
+        if found is not None and len(found[1]) > 1:
+            self._emit_union_class_check(found[0], found[1], message, line, slot=slot)
+            return
         operands = self._type_operands(type_ann)
         if operands is None:
             return
@@ -529,6 +544,168 @@ class BytecodeCompiler:
             value=value,
             locals_map=locals_map,
         )
+
+    def _mask_type_names(self, mask: int) -> list[str]:
+        names = []
+        for bit, name in (
+            (TYPE_INT, "int"),
+            (TYPE_FLOAT, "float"),
+            (TYPE_STR, "str"),
+            (TYPE_BOOL, "bool"),
+            (TYPE_LIST, "list"),
+            (TYPE_HASH, "hash"),
+            (TYPE_FN, "fn"),
+            (TYPE_NULL, "dynamic"),
+        ):
+            if mask & bit:
+                names.append(name)
+        return names
+
+    def _emit_type_name_alternatives(
+        self, names: list[str], message: str, line: int, slot: int | None
+    ) -> None:
+        """Succeed if type() of the value is one of `names`; otherwise CHECK_TYPE-abort."""
+        if slot is not None:
+            self.chunk.emit(Op.LOAD_LOCAL, line)
+            self.chunk.emit_u16(slot)
+        else:
+            self.chunk.emit(Op.DUP, line)
+        builtin_idx = self.chunk.add_const("type")
+        self.chunk.emit(Op.HOST_CALL, line)
+        self.chunk.emit_u16(1)
+        self.chunk.emit_u32(builtin_idx)
+        match_jumps: list[int] = []
+        for name in names:
+            self.chunk.emit(Op.DUP, line)
+            self.chunk.emit(Op.LOAD_CONST, line)
+            self.chunk.emit_u32(self.chunk.add_const(name))
+            self.chunk.emit(Op.EQ, line)
+            jump = self.chunk.current()
+            self.chunk.emit(Op.JUMP_IF_TRUE, line)
+            self.chunk.emit_i32(0)
+            match_jumps.append(jump)
+        self.chunk.emit(Op.POP, line)
+        if slot is not None:
+            self.chunk.emit(Op.CHECK_LOCAL, line)
+            self.chunk.emit_u16(slot)
+        else:
+            self.chunk.emit(Op.CHECK_TYPE, line)
+        self.chunk.emit_u8(0)
+        self.chunk.emit_u32(NO_CONST)
+        self.chunk.emit_u32(self.chunk.add_const(message))
+        match_pos = self.chunk.current()
+        for jump in match_jumps:
+            self.chunk.patch_i32(jump + 1, match_pos - (jump + 5))
+        # HOST_CALL type() already consumed the LOAD_LOCAL/DUP copy.
+        self.chunk.emit(Op.POP, line)
+
+    def _emit_union_class_check(
+        self, mask: int, classes: list[str], message: str, line: int, slot: int | None
+    ) -> None:
+        names = [*self._mask_type_names(mask), *classes]
+        self._emit_type_name_alternatives(names, message, line, slot)
+
+    def _emit_object_shape_check(
+        self, type_ann: ObjectType, message: str, line: int, slot: int | None
+    ) -> None:
+        """A hash with the required fields (and no extras when `exact`)."""
+        msg_idx = self.chunk.add_const(message)
+        if slot is not None:
+            self.chunk.emit(Op.CHECK_LOCAL, line)
+            self.chunk.emit_u16(slot)
+        else:
+            self.chunk.emit(Op.CHECK_TYPE, line)
+        self.chunk.emit_u8(TYPE_HASH)
+        self.chunk.emit_u32(NO_CONST)
+        self.chunk.emit_u32(msg_idx)
+        for field_name, field_type in type_ann.fields.items():
+            if slot is not None:
+                self.chunk.emit(Op.LOAD_LOCAL, line)
+                self.chunk.emit_u16(slot)
+            else:
+                self.chunk.emit(Op.DUP, line)
+            self.chunk.emit(Op.GET_KEY, line)
+            self.chunk.emit_u32(self.chunk.add_const(field_name))
+            self._emit_type_check(field_type, message, line)
+            self.chunk.emit(Op.POP, line)
+        if type_ann.exact:
+            if slot is not None:
+                self.chunk.emit(Op.LOAD_LOCAL, line)
+                self.chunk.emit_u16(slot)
+            else:
+                self.chunk.emit(Op.DUP, line)
+            self.chunk.emit(Op.LEN, line)
+            self.chunk.emit(Op.LOAD_CONST, line)
+            self.chunk.emit_u32(self.chunk.add_const(len(type_ann.fields)))
+            self.chunk.emit(Op.EQ, line)
+            jump_ok = self.chunk.current()
+            self.chunk.emit(Op.JUMP_IF_TRUE, line)
+            self.chunk.emit_i32(0)
+            extra = self.chunk.add_const("[E3208] Exact type does not allow extra fields")
+            self.chunk.emit(Op.LOAD_CONST, line)
+            self.chunk.emit_u32(extra)
+            self.chunk.emit(Op.ABORT, line)
+            ok_pos = self.chunk.current()
+            self.chunk.patch_i32(jump_ok + 1, ok_pos - (jump_ok + 5))
+
+    def _emit_return_check(self, line: int) -> None:
+        type_ann = self._return_type
+        if type_ann is None:
+            return
+        if isinstance(type_ann, TypeName) and type_ann.name == "void":
+            message = (
+                f"[E2206] Function '{self._function_name}' is declared as void but returns a value"
+            )
+        else:
+            message = (
+                f"[E2207] Function '{self._function_name}' must return type "
+                f"{format_type(type_ann)}, got {{}}"
+            )
+        self._emit_type_check(type_ann, message, line)
+
+    def _declare_name(self, name: str, locals_map: dict[str, int]) -> int:
+        """Bind `name` in the current block, shadowing any outer slot."""
+        if self._block_scopes:
+            saved = self._block_scopes[-1]
+            if name not in saved:
+                saved[name] = (
+                    name in locals_map,
+                    locals_map.get(name),
+                    name in self._local_types,
+                    self._local_types.get(name),
+                    name in self._local_class_types,
+                    self._local_class_types.get(name),
+                )
+            slot = self._fresh_local(locals_map)
+            locals_map[name] = slot
+            self._local_types.pop(name, None)
+            self._local_class_types.pop(name, None)
+            return slot
+        return self._local(locals_map, name)
+
+    def _restore_var(self, locals_map: dict[str, int], name: str, saved: tuple) -> None:
+        had, slot, had_type, typ, had_class, cls = saved
+        if had:
+            locals_map[name] = slot
+        else:
+            locals_map.pop(name, None)
+        if had_type:
+            self._local_types[name] = typ
+        else:
+            self._local_types.pop(name, None)
+        if had_class:
+            self._local_class_types[name] = cls
+        else:
+            self._local_class_types.pop(name, None)
+
+    def _compile_block(self, statements: list[Statement], locals_map: dict[str, int]) -> None:
+        self._block_scopes.append({})
+        try:
+            for child in statements:
+                self._compile_statement(child, locals_map)
+        finally:
+            for name, saved in self._block_scopes.pop().items():
+                self._restore_var(locals_map, name, saved)
 
     def _emit_check_each(
         self,
@@ -765,6 +942,8 @@ class BytecodeCompiler:
         self._local_class_types = {}
         self._local_types = {}
         self._in_function = False
+        self._return_type = None
+        self._block_scopes = []
         for statement in program.statements:
             if isinstance(statement, (FunctionDeclaration, ClassDeclaration)):
                 continue
@@ -854,6 +1033,8 @@ class BytecodeCompiler:
         self._local_class_types = {}
         self._local_types = {}
         self._in_function = False
+        self._return_type = None
+        self._block_scopes = []
         for statement in program.statements:
             if isinstance(statement, (ImportDeclaration, FunctionDeclaration)):
                 continue
@@ -995,6 +1176,9 @@ class BytecodeCompiler:
         prev_function_name = self._function_name
         self._in_function = True
         self._function_name = declaration.name
+        prev_return_type = self._return_type
+        self._return_type = declaration.return_type
+        self._block_scopes = []
         for param in declaration.parameters:
             locals_map[param.name] = len(locals_map)
             if isinstance(param.type, (TypeName, ClassType)) and param.type.name in self._classes:
@@ -1012,6 +1196,7 @@ class BytecodeCompiler:
                 self._compile_statement(statement, locals_map)
         else:
             self._compile_expression(body, locals_map)
+            self._emit_return_check(line)
             self.chunk.emit(Op.RETURN, line)
             info = self.chunk.functions[index]
             info.code_offset = start
@@ -1022,10 +1207,12 @@ class BytecodeCompiler:
             self._current_class = prev_class
             self._in_function = prev_in_function
             self._function_name = prev_function_name
+            self._return_type = prev_return_type
             return
         null_idx = self.chunk.add_const(None)
         self.chunk.emit(Op.LOAD_CONST, line)
         self.chunk.emit_u32(null_idx)
+        self._emit_return_check(line)
         self.chunk.emit(Op.RETURN, line)
         info = self.chunk.functions[index]
         info.code_offset = start
@@ -1036,6 +1223,7 @@ class BytecodeCompiler:
         self._current_class = prev_class
         self._in_function = prev_in_function
         self._function_name = prev_function_name
+        self._return_type = prev_return_type
 
     def _compile_prologue(
         self, declaration: FunctionDeclaration, func_name: str, locals_map: dict[str, int]
@@ -1233,15 +1421,13 @@ class BytecodeCompiler:
             jump_else = self.chunk.current()
             self.chunk.emit(Op.JUMP_IF_FALSE, line)
             self.chunk.emit_i32(0)
-            for child in statement.then_branch:
-                self._compile_statement(child, locals_map)
+            self._compile_block(statement.then_branch, locals_map)
             jump_end = self.chunk.current()
             self.chunk.emit(Op.JUMP, line)
             self.chunk.emit_i32(0)
             else_pos = self.chunk.current()
             self.chunk.patch_i32(jump_else + 1, else_pos - (jump_else + 5))
-            for child in statement.else_branch or []:
-                self._compile_statement(child, locals_map)
+            self._compile_block(statement.else_branch or [], locals_map)
             end_pos = self.chunk.current()
             self.chunk.patch_i32(jump_end + 1, end_pos - (jump_end + 5))
             return
@@ -1264,6 +1450,7 @@ class BytecodeCompiler:
                 self.chunk.emit_u32(null_idx)
             else:
                 self._compile_expression(statement.value, locals_map)
+            self._emit_return_check(line)
             self.chunk.emit(Op.RETURN, line)
             return
         if isinstance(statement, BreakStatement):
@@ -1323,26 +1510,31 @@ class BytecodeCompiler:
     def _compile_switch(self, statement: SwitchStatement, locals_map: dict[str, int]) -> None:
         line = _pos(statement)
         self._compile_expression(statement.discriminant, locals_map)
-        disc_slot = self._local(locals_map, f"__switch_disc_{line}")
+        disc_slot = self._fresh_local(locals_map)
         self.chunk.emit(Op.STORE_LOCAL, line)
         self.chunk.emit_u16(disc_slot)
         end_jumps: list[int] = []
         for arm in statement.arms:
             jump_fail: int | None = None
-            if arm.pattern is not None:
-                self._compile_switch_arm_test(arm, disc_slot, locals_map, line)
-                jump_fail = self.chunk.current()
-                self.chunk.emit(Op.JUMP_IF_FALSE, line)
-                self.chunk.emit_i32(0)
-                if isinstance(arm.pattern, TypePattern):
-                    if arm.pattern.binding is not None:
-                        bind_slot = self._local(locals_map, arm.pattern.binding)
+            self._block_scopes.append({})
+            try:
+                if arm.pattern is not None:
+                    self._compile_switch_arm_test(arm, disc_slot, locals_map, line)
+                    jump_fail = self.chunk.current()
+                    self.chunk.emit(Op.JUMP_IF_FALSE, line)
+                    self.chunk.emit_i32(0)
+                    if isinstance(arm.pattern, TypePattern) and arm.pattern.binding is not None:
+                        bind_slot = self._declare_name(arm.pattern.binding, locals_map)
+                        self._record_var_type(arm.pattern.binding, arm.pattern.type, locals_map)
                         self.chunk.emit(Op.LOAD_LOCAL, line)
                         self.chunk.emit_u16(disc_slot)
                         self.chunk.emit(Op.STORE_LOCAL, line)
                         self.chunk.emit_u16(bind_slot)
-            for child in arm.body:
-                self._compile_statement(child, locals_map)
+                for child in arm.body:
+                    self._compile_statement(child, locals_map)
+            finally:
+                for name, saved in self._block_scopes.pop().items():
+                    self._restore_var(locals_map, name, saved)
             jump_end = self.chunk.current()
             self.chunk.emit(Op.JUMP, line)
             self.chunk.emit_i32(0)
@@ -1441,6 +1633,9 @@ class BytecodeCompiler:
                 statement.location,
             )
         self.chunk.emit(bin_op, line)
+        field_type = self._known_field_type(statement.object, statement.name, locals_map)
+        if field_type is not None:
+            self._emit_assign_check(statement.name, field_type, line, None, locals_map)
         self.chunk.emit(Op.SET_FIELD, line)
         self.chunk.emit_u32(name_idx)
         self._store_member_object_if_named(statement.object, locals_map, line)
@@ -1451,8 +1646,8 @@ class BytecodeCompiler:
         line = _pos(statement)
         if len(statement.indices) != 1:
             raise NativeCompileError("native runtime supports one index only", statement.location)
-        tmp = self._local(locals_map, f"__idx_cmp_{line}")
-        key_tmp = self._local(locals_map, f"__idx_key_{line}")
+        tmp = self._fresh_local(locals_map)
+        key_tmp = self._fresh_local(locals_map)
         bin_op = _BIN_OPS.get(base)
         if bin_op is None:
             raise NativeCompileError(
@@ -1495,8 +1690,7 @@ class BytecodeCompiler:
         jump_exit = self.chunk.current()
         self.chunk.emit(Op.JUMP_IF_FALSE, line)
         self.chunk.emit_i32(0)
-        for child in statement.body:
-            self._compile_statement(child, locals_map)
+        self._compile_block(statement.body, locals_map)
         self.chunk.emit(Op.JUMP, line)
         self.chunk.emit_i32(loop_start - (self.chunk.current() + 4))
         exit_pos = self.chunk.current()
@@ -1545,8 +1739,7 @@ class BytecodeCompiler:
             )
             self.chunk.emit(Op.STORE_LOCAL, line)
             self.chunk.emit_u16(var_slot)
-            for child in statement.body:
-                self._compile_statement(child, locals_map)
+            self._compile_block(statement.body, locals_map)
             continue_pos = self.chunk.current()
             self._patch_continues(ctx, continue_pos)
             self.chunk.emit(Op.LOAD_LOCAL, line)
@@ -1630,8 +1823,7 @@ class BytecodeCompiler:
             jump_exit = self.chunk.current()
             self.chunk.emit(Op.JUMP_IF_FALSE, line)
             self.chunk.emit_i32(0)
-            for child in statement.body:
-                self._compile_statement(child, locals_map)
+            self._compile_block(statement.body, locals_map)
             continue_pos = self.chunk.current()
             self._patch_continues(ctx, continue_pos)
             self.chunk.emit(Op.LOAD_LOCAL, line)

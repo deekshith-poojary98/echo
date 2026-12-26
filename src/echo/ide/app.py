@@ -19,7 +19,15 @@ from tkinter import filedialog, font as tkfont, messagebox, simpledialog, ttk
 import echo
 from echo import __version__
 from echo.frontend.tokens import KEYWORDS, TYPE_NAMES
-from echo.ide.files import MAX_OPEN_BYTES, is_inside, list_directory, new_file_path
+from echo.ide.files import (
+    MAX_OPEN_BYTES,
+    is_inside,
+    list_directory,
+    new_file_path,
+    read_openable_text,
+    write_openable_text,
+)
+from echo.ide.process import kill_process_tree, popen_kwargs
 from echo.runtime.builtins import builtin_names
 
 STARTER = 'say("Hello, Echo!");\n'
@@ -1439,9 +1447,7 @@ class EchoIdeApp:
 
     def _open_path(self, path: Path) -> None:
         try:
-            if path.stat().st_size > MAX_OPEN_BYTES:
-                raise OSError(f"{path.name} is larger than {MAX_OPEN_BYTES // (1024 * 1024)} MB.")
-            text = path.read_text(encoding="utf-8")
+            text = read_openable_text(path, max_bytes=MAX_OPEN_BYTES)
         except UnicodeDecodeError:
             messagebox.showerror("Open failed", f"{path.name} is not a UTF-8 text file.", parent=self.root)
             return
@@ -1529,8 +1535,8 @@ class EchoIdeApp:
     def _write_path(self, path: Path) -> None:
         text = self._editor_text()
         try:
-            path.write_text(text, encoding="utf-8")
-        except OSError as exc:
+            write_openable_text(path, text)
+        except (OSError, UnicodeEncodeError) as exc:
             messagebox.showerror("Save failed", str(exc), parent=self.root)
             return
         self.path = path
@@ -1621,7 +1627,7 @@ class EchoIdeApp:
                 cwd=cwd,
                 env=env,
                 bufsize=0,
-                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                **popen_kwargs(),
             )
         except OSError as exc:
             os.unlink(source_file)
@@ -1683,10 +1689,7 @@ class EchoIdeApp:
             return
         self._stopped = True
         self._set_status("Stopping…", Palette.muted)
-        try:
-            self._proc.kill()
-        except OSError:
-            pass
+        kill_process_tree(self._proc)
 
     def _tick_timer(self) -> None:
         self._timer_job = None
@@ -1967,8 +1970,5 @@ class EchoIdeApp:
         if not self._confirm_discard():
             return
         if self._proc is not None:
-            try:
-                self._proc.kill()
-            except OSError:
-                pass
+            kill_process_tree(self._proc)
         self.root.destroy()
