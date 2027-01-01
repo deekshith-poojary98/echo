@@ -217,3 +217,63 @@ httpGet("https://example.com/", headers);
     assert result.exit_code == 1
     assert_no_python_leak(result)
     assert "E2852" in result.output
+
+
+def test_http_url_with_crlf_is_echo_error_not_sent(monkeypatch):
+    def fake_open(request, timeout=30.0):
+        raise AssertionError("must not send a request with a CR/LF url")
+
+    monkeypatch.setattr("echo.core.httputil.urlopen", fake_open)
+    result = run_echo(
+        """
+url: str = parseJson("\\"http://example.com/\\\\r\\\\nX-Injected: 1\\"");
+httpGet(url);
+"""
+    )
+    assert result.exit_code == 1
+    assert_no_python_leak(result)
+    assert "E2852" in result.output
+    assert "CR" in result.output or "LF" in result.output or "NUL" in result.output
+
+
+def test_http_url_host_crlf_is_echo_error_not_python(monkeypatch):
+    def fake_open(request, timeout=30.0):
+        raise AssertionError("must not send a request with a CR/LF host")
+
+    monkeypatch.setattr("echo.core.httputil.urlopen", fake_open)
+    result = run_echo(
+        """
+url: str = "http://example.com" + parseJson("\\"\\\\r\\\\nX-Injected: 1/\\"");
+httpGet(url);
+"""
+    )
+    assert result.exit_code == 1
+    assert_no_python_leak(result)
+    assert "E2852" in result.output
+
+
+def test_http_get_or_url_crlf_returns_fallback(monkeypatch):
+    def fake_open(request, timeout=30.0):
+        raise AssertionError("must not send a request with a CR/LF url")
+
+    monkeypatch.setattr("echo.core.httputil.urlopen", fake_open)
+    result = run_echo(
+        """
+url: str = parseJson("\\"http://example.com/\\\\r\\\\nX\\"");
+say(httpGetOr(url, "offline"));
+"""
+    )
+    assert result.exit_code == 0, result.output
+    assert_no_python_leak(result)
+    assert result.output.strip() == "offline"
+
+
+def test_http_url_with_space_is_echo_error_not_python(monkeypatch):
+    def fake_open(request, timeout=30.0):
+        raise AssertionError("must not send a request with a space in the url")
+
+    monkeypatch.setattr("echo.core.httputil.urlopen", fake_open)
+    result = run_echo('httpGet("http://example.com/a b");\n')
+    assert result.exit_code == 1
+    assert_no_python_leak(result)
+    assert "E2852" in result.output

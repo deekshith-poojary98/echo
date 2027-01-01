@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from email.message import Message
+from http.client import InvalidURL
 from typing import Callable
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlparse
@@ -42,8 +43,16 @@ def _require_url(value: object, method: str, location: SourceLocation | None) ->
         raise EchoTypeError(f"{method}() url must be a string", location, code="E2852")
     if not value:
         raise EchoRuntimeError(f"{method}() url must not be empty", location, code="E2852")
-    if "\x00" in value:
-        raise EchoRuntimeError(f"{method}() url must not contain a NUL character", location, code="E2852")
+    # CR/LF in the URL split the HTTP request line the same way they split
+    # headers. NUL truncates in C stacks. CPython 3.11+ raises InvalidURL
+    # (an HTTPException, not ValueError), which used to leak to the user.
+    _reject_header_injection(value, method, "url", location)
+    if any(ch == " " or ch == "\x7f" or ord(ch) < 32 for ch in value):
+        raise EchoRuntimeError(
+            f"{method}() url must not contain control characters or spaces",
+            location,
+            code="E2852",
+        )
     # urlopen handles file://, data:, ftp://, and others. file:// would read the
     # local disk even when Host.allow_files is False, and those handlers return
     # responses whose status is None — int(None) leaked TypeError.
@@ -177,7 +186,9 @@ def http_request(
         raise EchoRuntimeError("http request timed out", location, code="E2852") from exc
     except OSError as exc:
         raise EchoRuntimeError(f"http request failed: {exc}", location, code="E2852") from exc
-    except ValueError as exc:
+    except (ValueError, InvalidURL) as exc:
+        # InvalidURL is HTTPException, not ValueError (3.12+). Space/tab in
+        # the URL path still have to become E2852 rather than a Python leak.
         raise EchoRuntimeError(f"invalid url: {exc}", location, code="E2852") from exc
 
 

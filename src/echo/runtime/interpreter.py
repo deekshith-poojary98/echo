@@ -457,6 +457,7 @@ class Interpreter:
             final_key = self.evaluate(statement.indices[-1], env)
             value = self.evaluate(statement.value, env)
             self._index_assign(inner, final_key, value, statement.location)
+            self._revalidate_binding(env, statement.name, container, statement.location)
             if env.is_watched(statement.name):
                 self._watch(
                     statement.name,
@@ -485,6 +486,7 @@ class Interpreter:
             }[statement.operator.type]
             value = binary_op(op, current, rhs, statement.location)
             self._index_assign(inner, final_key, value, statement.location)
+            self._revalidate_binding(env, statement.name, container, statement.location)
             if env.is_watched(statement.name):
                 self._watch(
                     statement.name,
@@ -1241,6 +1243,18 @@ class Interpreter:
             if method != "reverse" or isinstance(collection, list):
                 require_unfrozen(collection, location)
         result = self._dispatch_builtin(method, target, evaluated, env, location)
+
+        collection_name = None
+        if isinstance(target_expr, VariableExpression):
+            collection_name = target_expr.name
+        elif target is None and args:
+            first = args[0].value
+            if isinstance(first, VariableExpression):
+                collection_name = first.name
+        if method in MUTATING_METHODS and collection_name is not None:
+            self._revalidate_binding(
+                env, collection_name, env.get(collection_name, location), location
+            )
 
         if method in MUTATING_METHODS and isinstance(target_expr, VariableExpression) and env.is_watched(target_expr.name):
             self._watch(
@@ -2395,6 +2409,23 @@ class Interpreter:
         if env.is_watched(pattern.name):
             self._watch(pattern.name, value, env, location=location)
         env.assign(pattern.name, value, location)
+
+    def _revalidate_binding(
+        self,
+        env: Environment,
+        name: str,
+        value: object,
+        location: SourceLocation,
+    ) -> None:
+        """Re-check a named binding after in-place mutation (index assign / mutators).
+
+        `env.assign` type-checks whole-value writes, but `p["age"] = "old"` and
+        `p.ensure("y", 1)` used to skip the declared object/exact shape.
+        """
+        expected = env.get_type(name)
+        if expected is None:
+            return
+        validate_type(name, value, expected, location)
 
     def _index_assign(self, target: object, index: object, value: object, location: SourceLocation) -> None:
         require_unfrozen(target, location)

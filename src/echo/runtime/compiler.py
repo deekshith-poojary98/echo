@@ -88,6 +88,7 @@ from echo.runtime.bytecode import (
     module_init_name,
 )
 from echo.runtime.builtins import (
+    MUTATING_METHODS,
     check_builtin_arity,
     core_builtin_names,
     prelude_builtin_names,
@@ -1482,6 +1483,7 @@ class BytecodeCompiler:
             self._compile_expression(statement.value, locals_map)
             self.chunk.emit(Op.INDEX_SET, line)
             self._emit_store_var(statement.name, locals_map, line)
+            self._emit_index_mutation_check(statement.name, locals_map, line)
             return
         if isinstance(statement, IndexCompoundAssignment):
             self._compile_index_compound(statement, locals_map)
@@ -1672,6 +1674,18 @@ class BytecodeCompiler:
         self.chunk.emit_u16(tmp)
         self.chunk.emit(Op.INDEX_SET, line)
         self._emit_store_var(statement.name, locals_map, line)
+        self._emit_index_mutation_check(statement.name, locals_map, line)
+
+    def _emit_index_mutation_check(
+        self, name: str, locals_map: dict[str, int], line: int
+    ) -> None:
+        """Re-check object/exact shape after INDEX_SET. Stack must not hold the value."""
+        var_type = self._var_type(name, locals_map)
+        if var_type is None:
+            return
+        self._emit_load_var(name, locals_map, line)
+        self._emit_assign_check(name, var_type, line, None, locals_map)
+        self.chunk.emit(Op.POP, line)
 
     def _patch_breaks(self, ctx: _LoopCtx, exit_pos: int) -> None:
         for jump in ctx.break_jumps:
@@ -1969,6 +1983,12 @@ class BytecodeCompiler:
                     self.chunk.emit(Op.HOST_CALL, line)
                     self.chunk.emit_u16(len(arguments) + 1)
                     self.chunk.emit_u32(name_idx)
+                    if method in MUTATING_METHODS and isinstance(
+                        expression.callee.object, VariableExpression
+                    ):
+                        self._emit_index_mutation_check(
+                            expression.callee.object.name, locals_map, line
+                        )
                     return
                 raise NativeCompileError(
                     f"member '{method}' not yet on native runtime",
@@ -1998,6 +2018,14 @@ class BytecodeCompiler:
                     self.chunk.emit(Op.HOST_CALL, line)
                     self.chunk.emit_u16(len(arguments))
                     self.chunk.emit_u32(name_idx)
+                    if (
+                        name in MUTATING_METHODS
+                        and arguments
+                        and isinstance(arguments[0].value, VariableExpression)
+                    ):
+                        self._emit_index_mutation_check(
+                            arguments[0].value.name, locals_map, line
+                        )
                     return
             if any(arg.name for arg in expression.arguments):
                 raise NativeCompileError(
