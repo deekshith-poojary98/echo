@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+Native VM:
+
+- Class methods on unknown receivers (`dynamic`, list elements, constructions) dispatch through `CALL_METHOD` instead of being compiled as `length`/`push` builtins.
+- Runtime `fn(...)` checks require a matching function identity (or compatible builtin), not merely `TYPE_FN`.
+- Linked module graphs initialize each module once in topological order (diamond imports no longer re-run shared inits).
+- The compiler writes bytecode chunk **v4** (new `CALL_METHOD` opcode). `echolang` and `echo-vm` must be released together; with an older `echo-vm`, `--runtime auto` uses the Python runtime and `--runtime native` reports **E3900**.
+
 ## 3.2.0 - 2026-12-20
 
 Fixes for the open QA-audit issues #123–#142.

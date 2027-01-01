@@ -43,7 +43,7 @@ def native_available() -> bool:
 
 
 # Bytecode chunk version emitted by the compiler (see bytecode.VERSION).
-_REQUIRED_CHUNK_VERSION = 3
+_REQUIRED_CHUNK_VERSION = 4
 
 
 def _load_echo_vm():

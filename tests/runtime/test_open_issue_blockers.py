@@ -313,7 +313,7 @@ def test_frozen_copy_is_mutable() -> None:
 def test_native_runtime_reports_old_chunk_versions_as_unavailable() -> None:
     from echo.runtime import native
 
-    assert native._REQUIRED_CHUNK_VERSION == 3
+    assert native._REQUIRED_CHUNK_VERSION == 4
 
 
 # ---------------------------------------------------------------------------

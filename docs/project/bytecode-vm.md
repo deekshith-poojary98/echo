@@ -16,7 +16,7 @@ Source(s) → ModuleLoader → Analyzer → per-module compile → linker → Ch
 
 ## Chunk format (v2)
 
-Binary, little-endian. The compiler writes v2; the VM also reads v1 chunks. `echo_vm.CHUNK_VERSIONS` lists the versions an installed VM accepts, and `echolang` falls back to the Python runtime (**E3900** under `--runtime native`) when its version is missing.
+Binary, little-endian. The compiler writes v4; the VM also reads v1–v3 chunks. `echo_vm.CHUNK_VERSIONS` lists the versions an installed VM accepts, and `echolang` falls back to the Python runtime (**E3900** under `--runtime native`) when its version is missing.
 
 | Field | Type | Notes |
 | --- | --- | --- |
@@ -98,6 +98,9 @@ Each const: `tag: u8` then payload.
 | `CHECK_LEN` | `0x84` + `u16` n + `u8` at_least | list → list (**E3206** / **E3205**) |
 | `GET_KEY` | `0x85` + `u32` key const | hash-or-instance → value (**E2711** / **E3207**) |
 | `CHECK_LOCAL` | `0x86` + `u16` slot + `CHECK_TYPE` operands | (checks a local) |
+| `FREEZE` | `0x87` | list/hash/instance → (frozen, peek) |
+| `ITER_SNAPSHOT` | `0x88` | list/hash → list copy |
+| `CALL_METHOD` | `0x89` + `u16` argc + `u32` name const | receiver …args → ret (`Class::method` or builtin) |
 | `ABORT` | `0x7F` | msg → (abort) |
 
 Type masks: int 1, float 2, str 4, bool 8, list 16, hash 32, fn 64, null 128. The class const is `0xFFFFFFFF` when no class is allowed. The first `{}` in the message is replaced by the value's Echo type name.

@@ -52,6 +52,7 @@ const OP_GET_KEY: u8 = 0x85;
 const OP_CHECK_LOCAL: u8 = 0x86;
 const OP_FREEZE: u8 = 0x87;
 const OP_ITER_SNAPSHOT: u8 = 0x88;
+const OP_CALL_METHOD: u8 = 0x89;
 const OP_ABORT: u8 = 0x7F;
 
 const TYPE_INT: u8 = 1;
@@ -853,6 +854,35 @@ impl Vm {
                     };
                     let builtin = builtin_from_name(heap.str(name_id));
                     named_call!(builtin, heap.str(name_id).to_string(), argc, op_ip);
+                }
+                OP_CALL_METHOD => {
+                    let argc = read_u16_fast(code, &mut ip) as usize;
+                    let name_idx = read_u32_fast(code, &mut ip) as usize;
+                    let Value::Str(name_id) = consts[name_idx] else {
+                        return Err(err("method name const", op_ip));
+                    };
+                    let method = heap.str(name_id).to_string();
+                    let receiver = stack[sp - argc];
+                    if let Value::Instance(id) = receiver {
+                        let class_id = heap.instance_class_id(id);
+                        if let Some(class) = classes.get(class_id as usize) {
+                            let qualified = format!("{}::{method}", class.name);
+                            if let Some(idx) =
+                                prog.functions.iter().position(|f| f.name == qualified)
+                            {
+                                let is_this = prog.functions[idx]
+                                    .param_names
+                                    .first()
+                                    .is_some_and(|p| p == "this");
+                                if is_this {
+                                    enter!(idx as u32, argc, op_ip);
+                                    continue;
+                                }
+                            }
+                        }
+                    }
+                    let builtin = builtin_from_name(&method);
+                    named_call!(builtin, method, argc, op_ip);
                 }
                 OP_NEW => {
                     let class_id = read_u32_fast(code, &mut ip);

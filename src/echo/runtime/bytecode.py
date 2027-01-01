@@ -1,4 +1,4 @@
-"""Echo bytecode chunk format v2 (see docs/project/bytecode-vm.md)."""
+"""Echo bytecode chunk format (see docs/project/bytecode-vm.md)."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from typing import Any
 
 
 MAGIC = b"ECHO"
-VERSION = 3
+VERSION = 4
 
 # Function header flags (v2). The low 16 bits hold the required-argument count.
 FN_EXTENDED = 1 << 31
@@ -101,6 +101,7 @@ class Op(IntEnum):
     CHECK_LOCAL = 0x86  # u16 slot + CHECK_TYPE operands — type check of a local
     FREEZE = 0x87  # freeze the list/hash/instance on top of the stack (const bindings; peek)
     ITER_SNAPSHOT = 0x88  # replace a list/hash on the stack by a list copy of its items/keys (foreach)
+    CALL_METHOD = 0x89  # u16 argc (incl. receiver) + u32 method-name const
     ABORT = 0x7F
 
 

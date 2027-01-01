@@ -58,7 +58,7 @@ def _relocate_code(
             struct.pack_into("<I", code, pos, idx + const_base)
             i += 4
             continue
-        if op == Op.HOST_CALL:
+        if op in {Op.HOST_CALL, Op.CALL_METHOD}:
             i += 2  # arity u16
             pos = i
             (idx,) = struct.unpack_from("<I", code, pos)
@@ -154,8 +154,6 @@ def link_entry(loader: ModuleLoader, entry_path: str | Path, *, host: Host | Non
     func_base = 0
     class_base = 0
 
-    order_rank = {path: index for index, path in enumerate(ordered)}
-
     for path in ordered:
         module = loader.module(path)
         if module is None:
@@ -169,8 +167,6 @@ def link_entry(loader: ModuleLoader, entry_path: str | Path, *, host: Host | Non
             (local, module_key_for(dep_path), local)
             for local, dep_path in module.imported_bindings
         ]
-        deps_sorted = sorted(module.dependencies, key=lambda dep: order_rank[dep])
-        dep_init_abs = [linked[dep].init_absolute for dep in deps_sorted]
 
         compiler = BytecodeCompiler(require_std=require_std)
         piece, init_local = compiler.compile_module(
@@ -178,7 +174,7 @@ def link_entry(loader: ModuleLoader, entry_path: str | Path, *, host: Host | Non
             module_key=key,
             export_names=set(module.exports),
             import_bindings=import_bindings,
-            dep_init_abs_indices=dep_init_abs,
+            dep_init_abs_indices=[],
         )
         init_absolute = func_base + init_local
         _append_module_chunk(merged, piece, func_base=func_base, class_base=class_base)
@@ -186,14 +182,17 @@ def link_entry(loader: ModuleLoader, entry_path: str | Path, *, host: Host | Non
         func_base += len(piece.functions)
         class_base += len(piece.classes)
 
-    entry_init = linked[entry].init_absolute
     main = FunctionInfo(name="<main>", arity=0, local_count=0)
     main_index = len(merged.functions)
     merged.functions.append(main)
     main_start = len(merged.code)
-    merged.emit(Op.CALL_KNOWN, 1)
-    merged.emit_u16(0)
-    merged.emit_u32(entry_init)
+    # Run each module init once in topological order so diamond imports share
+    # one initialization (Python's loader does the same).
+    for path in ordered:
+        merged.emit(Op.CALL_KNOWN, 1)
+        merged.emit_u16(0)
+        merged.emit_u32(linked[path].init_absolute)
+        merged.emit(Op.POP, 1)
     null_idx = len(merged.consts)
     merged.consts.append(None)
     merged.emit(Op.LOAD_CONST, 1)
