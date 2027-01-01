@@ -991,3 +991,54 @@ take(g);
             host=Host(require_std=True),
         )
     assert exc.value.code == "E2706"
+
+
+@require_vm
+def test_native_index_assign_rejects_wrong_field_type():
+    from echo.errors import EchoTypeError
+    from echo.runtime.native import run_native_source
+
+    with pytest.raises(EchoTypeError) as exc:
+        run_native_source(
+            """
+p: { name: str, age: int } = { name: "Ada", age: 36 };
+p["age"] = "old";
+say(p["age"]);
+""",
+            host=Host(require_std=True),
+        )
+    assert exc.value.code == "E2001"
+
+
+@require_vm
+def test_native_index_assign_rejects_exact_extra_field():
+    from echo.errors import EchoTypeError
+    from echo.runtime.native import run_native_source
+
+    with pytest.raises(EchoTypeError) as exc:
+        run_native_source(
+            """
+b: exact { x: int } = { x: 1 };
+b["y"] = 2;
+say(b);
+""",
+            host=Host(require_std=True),
+        )
+    assert exc.value.code == "E3208"
+
+
+@require_vm
+def test_native_ensure_rejects_exact_extra_field():
+    from echo.errors import EchoTypeError
+    from echo.runtime.native import run_native_source
+
+    with pytest.raises(EchoTypeError) as exc:
+        run_native_source(
+            """
+b: exact { x: int } = { x: 1 };
+b.ensure("y", 2);
+say(b);
+""",
+            host=Host(require_std=True),
+        )
+    assert exc.value.code == "E3208"

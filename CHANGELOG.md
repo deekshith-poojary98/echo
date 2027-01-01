@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+HTTP:
+
+- `httpGet` / `httpPost` reject CR, LF, NUL, other C0 controls, and spaces in the URL (same injection surface as request headers). `InvalidURL` is mapped to **E2852** instead of leaking a Python traceback.
+
+Types:
+
+- Index assignment, index `+=`, and mutating builtins (`ensure`, …) re-check object/exact bindings, so `p["age"] = "old"` and extra fields on `exact { … }` abort instead of silently corrupting the hash.
+
 Native VM:
 
 - Class methods on unknown receivers (`dynamic`, list elements, constructions) dispatch through `CALL_METHOD` instead of being compiled as `length`/`push` builtins.
