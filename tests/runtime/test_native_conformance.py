@@ -465,6 +465,73 @@ say(p.x);
 """,
     ),
     (
+        "class_method_on_construction",
+        """
+class Point {
+  new { x: int; y: int; }
+  fn length(this) -> int { return this.x + this.y; }
+}
+say(Point { x: 3, y: 4 }.length());
+""",
+    ),
+    (
+        "class_method_on_dynamic",
+        """
+class Point {
+  new { x: int; y: int; }
+  fn length(this) -> int { return this.x + this.y; }
+}
+p: dynamic = Point { x: 3, y: 4 };
+say(p.length());
+""",
+    ),
+    (
+        "class_method_on_list_element",
+        """
+class Point {
+  new { x: int; y: int; }
+  fn length(this) -> int { return this.x + this.y; }
+}
+items: list = [Point { x: 3, y: 4 }];
+say(items[0].length());
+""",
+    ),
+    (
+        "dynamic_list_length_still_builtin",
+        """
+xs: dynamic = [1, 2, 3];
+say(xs.length());
+""",
+    ),
+    (
+        "function_type_accepts_matching_dynamic",
+        """
+fn apply(cb: fn(int) -> int, x: int) -> int {
+  return cb(x);
+}
+fn double(x: int) -> int {
+  return x * 2;
+}
+g: dynamic = double;
+say(apply(g, 21));
+""",
+    ),
+    (
+        "function_union_accepts_int_or_matching_fn",
+        """
+fn take(cb: int | fn(int) -> int) {
+  say("ok");
+}
+fn double(x: int) -> int {
+  return x * 2;
+}
+n: dynamic = 3;
+take(n);
+g: dynamic = double;
+take(g);
+""",
+    ),
+    (
         "classes_length_field",
         """
 class Rect {
@@ -879,3 +946,99 @@ def test_native_exit_returns_status_without_python_rerun():
     result = run_echo("say(\"bye\");\nexit(2);\n", host=Host(require_std=True), runtime="native")
     assert result.exit_code == 2
     assert "bye" in result.output
+
+
+@require_vm
+def test_native_function_type_rejects_wrong_signature_through_dynamic():
+    from echo.errors import EchoTypeError
+    from echo.runtime.native import run_native_source
+
+    with pytest.raises(EchoTypeError) as exc:
+        run_native_source(
+            """
+fn apply(cb: fn(int) -> int, x: int) -> int {
+  return cb(x);
+}
+fn stringify(x: dynamic) -> int {
+  return length(asString(x));
+}
+g: dynamic = stringify;
+say(apply(g, 99));
+""",
+            host=Host(require_std=True),
+        )
+    assert exc.value.code == "E2706"
+    assert "fn(int)" in exc.value.message
+
+
+@require_vm
+def test_native_function_union_rejects_wrong_signature_through_dynamic():
+    from echo.errors import EchoTypeError
+    from echo.runtime.native import run_native_source
+
+    with pytest.raises(EchoTypeError) as exc:
+        run_native_source(
+            """
+fn take(cb: int | fn(int) -> int) {
+  say("accepted");
+}
+fn stringify(x: dynamic) -> int {
+  return length(asString(x));
+}
+g: dynamic = stringify;
+take(g);
+""",
+            host=Host(require_std=True),
+        )
+    assert exc.value.code == "E2706"
+
+
+@require_vm
+def test_native_index_assign_rejects_wrong_field_type():
+    from echo.errors import EchoTypeError
+    from echo.runtime.native import run_native_source
+
+    with pytest.raises(EchoTypeError) as exc:
+        run_native_source(
+            """
+p: { name: str, age: int } = { name: "Ada", age: 36 };
+p["age"] = "old";
+say(p["age"]);
+""",
+            host=Host(require_std=True),
+        )
+    assert exc.value.code == "E2001"
+
+
+@require_vm
+def test_native_index_assign_rejects_exact_extra_field():
+    from echo.errors import EchoTypeError
+    from echo.runtime.native import run_native_source
+
+    with pytest.raises(EchoTypeError) as exc:
+        run_native_source(
+            """
+b: exact { x: int } = { x: 1 };
+b["y"] = 2;
+say(b);
+""",
+            host=Host(require_std=True),
+        )
+    assert exc.value.code == "E3208"
+
+
+@require_vm
+def test_native_ensure_rejects_exact_extra_field():
+    from echo.errors import EchoTypeError
+    from echo.runtime.native import run_native_source
+
+    with pytest.raises(EchoTypeError) as exc:
+        run_native_source(
+            """
+b: exact { x: int } = { x: 1 };
+b.ensure("y", 2);
+say(b);
+""",
+            host=Host(require_std=True),
+        )
+    assert exc.value.code == "E3208"

@@ -225,6 +225,78 @@ say(user["id"]);
     assert result.output.strip() == "2"
 
 
+def test_index_assign_rejects_wrong_field_type():
+    result = run_echo(
+        """
+type Person = { name: str, age: int };
+p: Person = { name: "Ada", age: 36 };
+p["age"] = "old";
+say(p["age"]);
+"""
+    )
+    assert result.exit_code == 1
+    assert_no_python_leak(result)
+    assert "E2001" in result.output
+
+
+def test_index_assign_rejects_exact_extra_field():
+    result = run_echo(
+        """
+type Box = exact { x: int };
+b: Box = { x: 1 };
+b["y"] = 2;
+say(b);
+"""
+    )
+    assert result.exit_code == 1
+    assert_no_python_leak(result)
+    assert "E3208" in result.output
+
+
+def test_index_compound_rejects_widening_field_type():
+    result = run_echo(
+        """
+type P = { age: int };
+p: P = { age: 1 };
+p["age"] += 0.5;
+say(p["age"]);
+"""
+    )
+    assert result.exit_code == 1
+    assert_no_python_leak(result)
+    assert "E2001" in result.output
+
+
+def test_ensure_rejects_exact_extra_field():
+    result = run_echo(
+        """
+type Box = exact { x: int };
+b: Box = { x: 1 };
+b.ensure("y", 2);
+say(b);
+"""
+    )
+    assert result.exit_code == 1
+    assert_no_python_leak(result)
+    assert "E3208" in result.output
+
+
+def test_fn_param_index_assign_rejects_wrong_field_type():
+    result = run_echo(
+        """
+fn bump(p: { age: int }) {
+    p["age"] = "no";
+}
+x: { age: int } = { age: 1 };
+bump(x);
+say(x["age"]);
+"""
+    )
+    assert result.exit_code == 1
+    assert_no_python_leak(result)
+    assert "E2001" in result.output
+
+
 def test_matches_type_enforces_exact_shape():
     annotation = parse_source("x: exact { id: int } = { id: 1 };").statements[0].declared_type
     assert matches_type({"id": 1}, annotation)

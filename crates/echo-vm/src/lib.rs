@@ -1,4 +1,4 @@
-//! Echo bytecode VM (chunk format v1/v2). See docs/project/bytecode-vm.md.
+//! Echo bytecode VM (chunk format v1–v4). See docs/project/bytecode-vm.md.
 
 mod chunk;
 mod value;

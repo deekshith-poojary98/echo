@@ -67,7 +67,13 @@ from echo.frontend.ast.nodes import (
     list_pattern_fixed,
     list_pattern_rest,
 )
-from echo.runtime.values import format_type, unescape_string
+from echo.runtime.builtin_types import builtin_fn_type
+from echo.runtime.values import (
+    builtin_fn_assignable,
+    format_type,
+    function_signature_assignable,
+    unescape_string,
+)
 from echo.runtime.bytecode import (
     NO_CONST,
     TYPE_BOOL,
@@ -88,6 +94,7 @@ from echo.runtime.bytecode import (
     module_init_name,
 )
 from echo.runtime.builtins import (
+    MUTATING_METHODS,
     check_builtin_arity,
     core_builtin_names,
     prelude_builtin_names,
@@ -427,7 +434,20 @@ class BytecodeCompiler:
             var_type = self._var_type(expression.name, locals_map)
             if isinstance(var_type, TypeName) and var_type.name in _TYPE_BITS:
                 return var_type.name
+            if isinstance(var_type, (TypeName, ClassType)) and var_type.name in self._classes:
+                return var_type.name
             return None
+        if isinstance(expression, CallExpression) and isinstance(
+            expression.callee, VariableExpression
+        ):
+            name = expression.callee.name
+            if name in self._classes:
+                return name
+            index = self._function_index.get(name)
+            if index is not None:
+                ret = self._function_decls[index].return_type
+                if isinstance(ret, (TypeName, ClassType)) and ret.name in self._classes:
+                    return ret.name
         if isinstance(expression, UnaryExpression):
             op = _op_lexeme(expression.operator)
             if op == "!":
@@ -451,6 +471,8 @@ class BytecodeCompiler:
         """True when a value of static type `static` needs no runtime check against `type_ann`."""
         if isinstance(type_ann, ObjectType):
             return False
+        if self._contains_function_type(type_ann) and (static is None or static == "fn"):
+            return False
         found = self._type_mask(type_ann)
         if found is not None and len(found[1]) > 1:
             return False
@@ -460,6 +482,21 @@ class BytecodeCompiler:
             return False
         assert found is not None
         return bool(static in _TYPE_BITS and found[0] & _TYPE_BITS[static]) or static in found[1]
+
+    def _contains_function_type(self, type_ann: TypeAnnotation | None) -> bool:
+        if isinstance(type_ann, FunctionType):
+            return True
+        if isinstance(type_ann, UnionType):
+            return any(self._contains_function_type(member) for member in type_ann.members)
+        return False
+
+    def _flatten_union(self, type_ann: TypeAnnotation) -> list[TypeAnnotation]:
+        if isinstance(type_ann, UnionType):
+            out: list[TypeAnnotation] = []
+            for member in type_ann.members:
+                out.extend(self._flatten_union(member))
+            return out
+        return [type_ann]
 
     def _register_unchecked_entry(self, index: int, declaration: FunctionDeclaration) -> None:
         params = declaration.parameters
@@ -506,6 +543,12 @@ class BytecodeCompiler:
         if isinstance(type_ann, ObjectType):
             self._emit_object_shape_check(type_ann, message, line, slot=slot)
             return
+        if isinstance(type_ann, FunctionType):
+            self._emit_function_type_check(type_ann, message, line, slot=slot)
+            return
+        if isinstance(type_ann, UnionType) and self._contains_function_type(type_ann):
+            self._emit_union_with_function_check(type_ann, message, line, slot=slot)
+            return
         found = self._type_mask(type_ann)
         if found is not None and len(found[1]) > 1:
             self._emit_union_class_check(found[0], found[1], message, line, slot=slot)
@@ -526,6 +569,171 @@ class BytecodeCompiler:
         self.chunk.emit_u8(mask)
         self.chunk.emit_u32(class_const)
         self.chunk.emit_u32(message_const)
+
+    def _matching_function_indices(self, type_ann: FunctionType) -> list[int]:
+        matched: list[int] = []
+        for index, decl in self._function_decls.items():
+            params = decl.parameters
+            if function_signature_assignable(
+                [param.type for param in params],
+                [param.default is not None for param in params],
+                bool(params) and params[-1].variadic,
+                decl.return_type,
+                type_ann,
+            ):
+                matched.append(index)
+        return matched
+
+    def _matching_builtin_names(self, type_ann: FunctionType) -> list[str]:
+        names: list[str] = []
+        for name in self._prelude | _RUST_BUILTINS:
+            try:
+                if builtin_fn_assignable(builtin_fn_type(name), type_ann):
+                    names.append(name)
+            except Exception:
+                continue
+        return names
+
+    def _emit_function_identity_allowlist(
+        self,
+        func_indices: list[int],
+        builtin_names: list[str],
+        message: str,
+        line: int,
+    ) -> None:
+        """Leave stack-top unchanged if it is one of the allowed function values."""
+        match_jumps: list[int] = []
+        for index in func_indices:
+            self.chunk.emit(Op.DUP, line)
+            self.chunk.emit(Op.LOAD_CONST, line)
+            self.chunk.emit_u32(self.chunk.add_const(("fn", index)))
+            self.chunk.emit(Op.EQ, line)
+            jump = self.chunk.current()
+            self.chunk.emit(Op.JUMP_IF_TRUE, line)
+            self.chunk.emit_i32(0)
+            match_jumps.append(jump)
+        for name in builtin_names:
+            self.chunk.emit(Op.DUP, line)
+            self.chunk.emit(Op.LOAD_BUILTIN, line)
+            self.chunk.emit_u32(self.chunk.add_const(name))
+            self.chunk.emit(Op.EQ, line)
+            jump = self.chunk.current()
+            self.chunk.emit(Op.JUMP_IF_TRUE, line)
+            self.chunk.emit_i32(0)
+            match_jumps.append(jump)
+        self.chunk.emit(Op.CHECK_TYPE, line)
+        self.chunk.emit_u8(0)
+        self.chunk.emit_u32(NO_CONST)
+        self.chunk.emit_u32(self.chunk.add_const(message))
+        ok_pos = self.chunk.current()
+        for jump in match_jumps:
+            self.chunk.patch_i32(jump + 1, ok_pos - (jump + 5))
+
+    def _emit_function_type_check(
+        self,
+        type_ann: FunctionType,
+        message: str,
+        line: int,
+        *,
+        slot: int | None = None,
+    ) -> None:
+        if slot is not None:
+            self.chunk.emit(Op.LOAD_LOCAL, line)
+            self.chunk.emit_u16(slot)
+        self.chunk.emit(Op.CHECK_TYPE, line)
+        self.chunk.emit_u8(TYPE_FN)
+        self.chunk.emit_u32(NO_CONST)
+        self.chunk.emit_u32(self.chunk.add_const(message))
+        if not self._module_key:
+            self._emit_function_identity_allowlist(
+                self._matching_function_indices(type_ann),
+                self._matching_builtin_names(type_ann),
+                message,
+                line,
+            )
+        if slot is not None:
+            self.chunk.emit(Op.POP, line)
+
+    def _emit_union_with_function_check(
+        self,
+        type_ann: UnionType,
+        message: str,
+        line: int,
+        *,
+        slot: int | None = None,
+    ) -> None:
+        members = self._flatten_union(type_ann)
+        fn_members = [m for m in members if isinstance(m, FunctionType)]
+        remaining = [m for m in members if not isinstance(m, FunctionType)]
+        if slot is not None:
+            self.chunk.emit(Op.LOAD_LOCAL, line)
+            self.chunk.emit_u16(slot)
+        self.chunk.emit(Op.DUP, line)
+        builtin_idx = self.chunk.add_const("type")
+        self.chunk.emit(Op.HOST_CALL, line)
+        self.chunk.emit_u16(1)
+        self.chunk.emit_u32(builtin_idx)
+        self.chunk.emit(Op.LOAD_CONST, line)
+        self.chunk.emit_u32(self.chunk.add_const("fn"))
+        self.chunk.emit(Op.EQ, line)
+        jump_not_fn = self.chunk.current()
+        self.chunk.emit(Op.JUMP_IF_FALSE, line)
+        self.chunk.emit_i32(0)
+        func_indices: list[int] = []
+        builtin_names: list[str] = []
+        seen_fn: set[int] = set()
+        seen_builtin: set[str] = set()
+        for member in fn_members:
+            for index in self._matching_function_indices(member):
+                if index not in seen_fn:
+                    seen_fn.add(index)
+                    func_indices.append(index)
+            for name in self._matching_builtin_names(member):
+                if name not in seen_builtin:
+                    seen_builtin.add(name)
+                    builtin_names.append(name)
+        if self._module_key:
+            # Linked modules cannot see other units' function decls; TYPE_FN is
+            # the conservative check (same as the previous native behaviour).
+            pass
+        else:
+            self._emit_function_identity_allowlist(func_indices, builtin_names, message, line)
+        jump_ok = self.chunk.current()
+        self.chunk.emit(Op.JUMP, line)
+        self.chunk.emit_i32(0)
+        not_fn = self.chunk.current()
+        self.chunk.patch_i32(jump_not_fn + 1, not_fn - (jump_not_fn + 5))
+        if not remaining:
+            self.chunk.emit(Op.CHECK_TYPE, line)
+            self.chunk.emit_u8(0)
+            self.chunk.emit_u32(NO_CONST)
+            self.chunk.emit_u32(self.chunk.add_const(message))
+        elif len(remaining) == 1:
+            self._emit_type_check(remaining[0], message, line)
+        else:
+            mask = 0
+            classes: list[str] = []
+            checkable = True
+            for member in remaining:
+                part = self._type_mask(member)
+                if part is None:
+                    checkable = False
+                    break
+                mask |= part[0]
+                classes.extend(part[1])
+            if checkable:
+                if len(classes) > 1:
+                    self._emit_union_class_check(mask, classes, message, line, slot=None)
+                else:
+                    class_const = self.chunk.add_const(classes[0]) if classes else NO_CONST
+                    self.chunk.emit(Op.CHECK_TYPE, line)
+                    self.chunk.emit_u8(mask)
+                    self.chunk.emit_u32(class_const)
+                    self.chunk.emit_u32(self.chunk.add_const(message))
+        ok_pos = self.chunk.current()
+        self.chunk.patch_i32(jump_ok + 1, ok_pos - (jump_ok + 5))
+        if slot is not None:
+            self.chunk.emit(Op.POP, line)
 
     def _emit_assign_check(
         self,
@@ -1013,12 +1221,9 @@ class BytecodeCompiler:
 
         init_start = self.chunk.current()
         line = _pos(program)
-        for abs_index in dep_init_abs_indices:
-            self.chunk.emit(Op.CALL_KNOWN, line)
-            self.chunk.emit_u16(0)
-            operand_at = self.chunk.current()
-            self.chunk.emit_u32(abs_index)
-            self.chunk.absolute_call_operands.append(operand_at)
+        # The linker calls every module init once in dependency order. Emitting
+        # per-module dep inits here re-ran shared modules on diamond graphs.
+        _ = dep_init_abs_indices
 
         for local, exporter_key, export_name in import_bindings:
             mangled = export_global(exporter_key, export_name)
@@ -1482,6 +1687,7 @@ class BytecodeCompiler:
             self._compile_expression(statement.value, locals_map)
             self.chunk.emit(Op.INDEX_SET, line)
             self._emit_store_var(statement.name, locals_map, line)
+            self._emit_index_mutation_check(statement.name, locals_map, line)
             return
         if isinstance(statement, IndexCompoundAssignment):
             self._compile_index_compound(statement, locals_map)
@@ -1672,6 +1878,18 @@ class BytecodeCompiler:
         self.chunk.emit_u16(tmp)
         self.chunk.emit(Op.INDEX_SET, line)
         self._emit_store_var(statement.name, locals_map, line)
+        self._emit_index_mutation_check(statement.name, locals_map, line)
+
+    def _emit_index_mutation_check(
+        self, name: str, locals_map: dict[str, int], line: int
+    ) -> None:
+        """Re-check object/exact shape after INDEX_SET. Stack must not hold the value."""
+        var_type = self._var_type(name, locals_map)
+        if var_type is None:
+            return
+        self._emit_load_var(name, locals_map, line)
+        self._emit_assign_check(name, var_type, line, None, locals_map)
+        self.chunk.emit(Op.POP, line)
 
     def _patch_breaks(self, ctx: _LoopCtx, exit_pos: int) -> None:
         for jump in ctx.break_jumps:
@@ -1945,7 +2163,8 @@ class BytecodeCompiler:
                 self.chunk.emit(Op.SAY, line)
                 self.chunk.emit_u16(len(expression.arguments))
                 return
-            # Method-style builtin: xs.push(1) → HOST_CALL push(xs, 1)
+            # Method-style call: known class → CALL_KNOWN; typed list/str/hash →
+            # LEN/HOST_CALL; otherwise CALL_METHOD (instance method or builtin).
             if isinstance(expression.callee, MemberExpression):
                 if self._try_compile_class_method_call(expression, locals_map, line):
                     return
@@ -1956,6 +2175,17 @@ class BytecodeCompiler:
                         f"calling field '{method}' is not supported on native runtime",
                         expression.location,
                     )
+                static = self._static_type(expression.callee.object, locals_map)
+                collection = static in ("list", "str", "hash")
+                if class_name is None and not collection and self._can_compile_dynamic_method(method):
+                    self._emit_call_method(expression, locals_map, line)
+                    if method in MUTATING_METHODS and isinstance(
+                        expression.callee.object, VariableExpression
+                    ):
+                        self._emit_index_mutation_check(
+                            expression.callee.object.name, locals_map, line
+                        )
+                    return
                 if method == "length" and not expression.arguments and not class_name:
                     self._compile_expression(expression.callee.object, locals_map)
                     self.chunk.emit(Op.LEN, line)
@@ -1969,6 +2199,12 @@ class BytecodeCompiler:
                     self.chunk.emit(Op.HOST_CALL, line)
                     self.chunk.emit_u16(len(arguments) + 1)
                     self.chunk.emit_u32(name_idx)
+                    if method in MUTATING_METHODS and isinstance(
+                        expression.callee.object, VariableExpression
+                    ):
+                        self._emit_index_mutation_check(
+                            expression.callee.object.name, locals_map, line
+                        )
                     return
                 raise NativeCompileError(
                     f"member '{method}' not yet on native runtime",
@@ -1998,6 +2234,14 @@ class BytecodeCompiler:
                     self.chunk.emit(Op.HOST_CALL, line)
                     self.chunk.emit_u16(len(arguments))
                     self.chunk.emit_u32(name_idx)
+                    if (
+                        name in MUTATING_METHODS
+                        and arguments
+                        and isinstance(arguments[0].value, VariableExpression)
+                    ):
+                        self._emit_index_mutation_check(
+                            arguments[0].value.name, locals_map, line
+                        )
                     return
             if any(arg.name for arg in expression.arguments):
                 raise NativeCompileError(
@@ -2074,7 +2318,33 @@ class BytecodeCompiler:
                 return self._local_class_types[name]
             if name not in locals_map and self._global_class_types.get(name) in self._classes:
                 return self._global_class_types[name]
+        static = self._static_type(object_expr, locals_map)
+        if static in self._classes:
+            return static
         return None
+
+    def _can_compile_dynamic_method(self, method: str) -> bool:
+        if method in self._prelude or method in _RUST_BUILTINS:
+            return True
+        return any(method in meta.instance_methods for meta in self._classes.values())
+
+    def _emit_call_method(
+        self, expression: CallExpression, locals_map: dict[str, int], line: int
+    ) -> None:
+        callee = expression.callee
+        assert isinstance(callee, MemberExpression)
+        if any(arg.name for arg in expression.arguments):
+            raise NativeCompileError(
+                "named arguments to a method value are not supported on native runtime",
+                expression.location,
+            )
+        self._compile_expression(callee.object, locals_map)
+        for arg in expression.arguments:
+            self._compile_expression(arg.value, locals_map)
+        name_idx = self.chunk.add_const(callee.name)
+        self.chunk.emit(Op.CALL_METHOD, line)
+        self.chunk.emit_u16(len(expression.arguments) + 1)
+        self.chunk.emit_u32(name_idx)
 
     def _try_compile_class_method_call(
         self, expression: CallExpression, locals_map: dict[str, int], line: int
