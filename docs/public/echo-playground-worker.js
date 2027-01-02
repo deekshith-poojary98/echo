@@ -88,6 +88,11 @@ let pyodidePromise = null
 let runtimeBase = ''
 let currentRunId = 0
 let pendingAsk = null
+// Pyodide cannot run two runPythonAsync calls at once. `onmessage` is async, so
+// a second Run while ask() is waiting used to start a concurrent interpreter
+// (crash / "already running") or leave the worker blocked with the input row
+// hidden. Cancel the in-flight ask immediately, then run programs one at a time.
+let runChain = Promise.resolve()
 
 function rejectPendingAsk(reason) {
   if (!pendingAsk) {
@@ -155,38 +160,43 @@ async function ensurePyodide() {
   return pyodidePromise
 }
 
-self.onmessage = async (event) => {
+async function handleControlMessage(data) {
+  if (data.type === 'init') {
+    runtimeBase = data.baseUrl || runtimeBase
+    await ensurePyodide()
+    postMessage({ type: 'ready' })
+    return
+  }
+  if (data.type === 'run') {
+    const pyodide = await ensurePyodide()
+    pyodide.globals.set('playground_source', data.source ?? '')
+    const raw = await pyodide.runPythonAsync('run_echo(playground_source)')
+    postMessage({ type: 'result', id: data.id, ...JSON.parse(raw) })
+  }
+}
+
+self.onmessage = (event) => {
   const data = event.data || {}
-  try {
-    if (data.type === 'stdin') {
-      if (pendingAsk && pendingAsk.id === data.id) {
-        const { resolve } = pendingAsk
-        pendingAsk = null
-        resolve(data.line ?? '')
-      }
-      return
+  if (data.type === 'stdin') {
+    if (pendingAsk && pendingAsk.id === data.id) {
+      const { resolve } = pendingAsk
+      pendingAsk = null
+      resolve(data.line ?? '')
     }
-    if (data.type === 'init') {
-      runtimeBase = data.baseUrl || runtimeBase
-      await ensurePyodide()
-      postMessage({ type: 'ready' })
-      return
-    }
-    if (data.type === 'run') {
-      currentRunId = data.id
-      rejectPendingAsk(new Error('cancelled'))
-      const pyodide = await ensurePyodide()
-      pyodide.globals.set('playground_source', data.source ?? '')
-      const raw = await pyodide.runPythonAsync('run_echo(playground_source)')
-      postMessage({ type: 'result', id: data.id, ...JSON.parse(raw) })
-      return
-    }
-  } catch (error) {
+    return
+  }
+  if (data.type === 'run') {
+    currentRunId = data.id
+    rejectPendingAsk(new Error('cancelled'))
+  }
+  runChain = runChain.catch(function () {}).then(function () {
+    return handleControlMessage(data)
+  }).catch((error) => {
     rejectPendingAsk(error)
     postMessage({
       type: 'failed',
       id: data.id,
       message: error instanceof Error ? error.message : String(error),
     })
-  }
+  })
 }
